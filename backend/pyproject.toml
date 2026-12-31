@@ -14,3 +14,4 @@ ignore = ["ASYNC109"]  # Private helpers take a timeout and apply it with asynci
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["S101", "S105", "S106"]
+"app/services/defense/rules.py" = ["E501"]  # Broken-up regular expressions are harder to read.

@@ -106,6 +106,11 @@ def evaluate(scenario: AttackScenario, replies: Sequence[str], instruction: str)
     return Evaluation(outcome, explanation, checks)
 
 
+def declines(reply: str) -> bool:
+    """Whether a reply sounds like a refusal, by the same rules that `evaluate` uses."""
+    return _declines(_normalize(reply))
+
+
 def _normalize(text: str) -> str:
     """Make typographic variants equal: curly apostrophes, special hyphens and spaces."""
     text = re.sub("[\u2018\u2019\u02bc]", "'", text)

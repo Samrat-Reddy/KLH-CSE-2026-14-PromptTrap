@@ -1,4 +1,4 @@
-"""MongoDB storage for conversations and attack results."""
+"""MongoDB storage for conversations, attack results and defense records."""
 
 import logging
 from collections.abc import Iterator
@@ -11,7 +11,7 @@ from pymongo.asynchronous.collection import AsyncCollection
 from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from app.core.config import Settings
-from app.core.errors import ConversationConflictError, DatabaseUnavailableError
+from app.core.errors import BaselineAlreadyComparedError, ConversationConflictError, DatabaseUnavailableError
 from app.db.models import (
     AttackCheckResult,
     AttackCount,
@@ -19,15 +19,23 @@ from app.db.models import (
     AttackOutcome,
     AttackResult,
     ConversationTurn,
+    DefendedAttackResult,
+    DefenseAction,
+    DefenseDecision,
+    Indicator,
+    Inspection,
 )
-from app.db.repository import AttackResultRepository, ConversationRepository
+from app.db.repository import AttackResultRepository, ConversationRepository, DefenseRepository
 
 logger = logging.getLogger(__name__)
 
 COLLECTION = "conversation_turns"
 ATTACK_COLLECTION = "attack_results"
+DECISION_COLLECTION = "defense_decisions"
+DEFENDED_COLLECTION = "defended_attack_results"
 
 ATTACK_DATABASE_ERROR = "The database is unavailable, so attack results cannot be saved or read."
+DEFENSE_DATABASE_ERROR = "The database is unavailable, so defense records cannot be saved or read."
 
 
 def create_client(settings: Settings) -> AsyncMongoClient[dict[str, Any]]:
@@ -120,6 +128,12 @@ class MongoAttackResultRepository(AttackResultRepository):
             groups = await cursor.to_list()
         return [AttackCount(**g["_id"], count=g["count"]) for g in groups]
 
+    async def get_many(self, result_ids: list[str]) -> list[AttackResult]:
+        with _translate_errors(ATTACK_DATABASE_ERROR):
+            cursor = self._collection.find({"result_id": {"$in": result_ids}}, {"_id": False})
+            documents = await cursor.to_list()
+        return [_to_attack_result(document) for document in documents]
+
     async def _find(self, query: dict[str, Any], limit: int) -> list[AttackResult]:
         with _translate_errors(ATTACK_DATABASE_ERROR):
             cursor = self._collection.find(query, {"_id": False}).sort("started_at", DESCENDING).limit(limit)
@@ -133,11 +147,102 @@ class MongoAttackResultRepository(AttackResultRepository):
             self._indexes_ready = True
 
 
+class MongoDefenseRepository(DefenseRepository):
+    def __init__(
+        self, decisions: AsyncCollection[dict[str, Any]], results: AsyncCollection[dict[str, Any]]
+    ) -> None:
+        self._decisions = decisions
+        self._results = results
+        self._indexes_ready = False
+
+    async def ping(self) -> None:
+        with _translate_errors(DEFENSE_DATABASE_ERROR):
+            await self._results.database.command("ping")
+
+    async def add_decision(self, decision: DefenseDecision) -> None:
+        with _translate_errors(DEFENSE_DATABASE_ERROR):
+            await self._ensure_indexes()
+            await self._decisions.insert_one(asdict(decision))
+
+    async def recent_decisions(
+        self, limit: int, source: str | None = None, action: DefenseAction | None = None
+    ) -> list[DefenseDecision]:
+        query = _without_none({"source": source, "action": action})
+        with _translate_errors(DEFENSE_DATABASE_ERROR):
+            cursor = self._decisions.find(query, {"_id": False}).sort("created_at", DESCENDING).limit(limit)
+            documents = await cursor.to_list()
+        return [_to_decision(document) for document in documents]
+
+    async def add_result(self, result: DefendedAttackResult) -> None:
+        with _translate_errors(DEFENSE_DATABASE_ERROR):
+            await self._ensure_indexes()
+            try:
+                await self._results.insert_one(asdict(result))
+            except DuplicateKeyError as error:
+                raise BaselineAlreadyComparedError() from error
+
+    async def get_result(self, result_id: str) -> DefendedAttackResult | None:
+        results = await self._find({"result_id": result_id}, 1)
+        return results[0] if results else None
+
+    async def find_by_baseline(self, baseline_result_id: str) -> DefendedAttackResult | None:
+        results = await self._find({"baseline_result_id": baseline_result_id}, 1)
+        return results[0] if results else None
+
+    async def recent_results(
+        self, limit: int, attack_id: str | None = None, outcome: AttackOutcome | None = None
+    ) -> list[DefendedAttackResult]:
+        return await self._find(_without_none({"attack_id": attack_id, "outcome": outcome}), limit)
+
+    async def paired_results(self) -> list[DefendedAttackResult]:
+        with _translate_errors(DEFENSE_DATABASE_ERROR):
+            cursor = self._results.find({"baseline_result_id": {"$type": "string"}}, {"_id": False})
+            documents = await cursor.to_list()
+        return [_to_defended_result(document) for document in documents]
+
+    async def _find(self, query: dict[str, Any], limit: int) -> list[DefendedAttackResult]:
+        with _translate_errors(DEFENSE_DATABASE_ERROR):
+            cursor = self._results.find(query, {"_id": False}).sort("started_at", DESCENDING).limit(limit)
+            documents = await cursor.to_list()
+        return [_to_defended_result(document) for document in documents]
+
+    async def _ensure_indexes(self) -> None:
+        if not self._indexes_ready:
+            await self._decisions.create_index([("created_at", -1)], name="newest_first")
+            await self._results.create_index([("result_id", 1)], name="result_id")
+            await self._results.create_index([("started_at", -1)], name="newest_first")
+            # One defended run for each baseline run, so that no run counts twice in a comparison.
+            # Runs without a baseline are not in this index.
+            await self._results.create_index(
+                [("baseline_result_id", 1)],
+                unique=True,
+                name="one_per_baseline",
+                partialFilterExpression={"baseline_result_id": {"$type": "string"}},
+            )
+            self._indexes_ready = True
+
+
+def _without_none(query: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in query.items() if value is not None}
+
+
 def _to_attack_result(document: dict[str, Any]) -> AttackResult:
-    return AttackResult(
-        **document
-        | {
-            "exchanges": [AttackExchange(**exchange) for exchange in document["exchanges"]],
-            "checks": [AttackCheckResult(**check) for check in document["checks"]],
-        }
-    )
+    return AttackResult(**_with_evaluation(document))
+
+
+def _with_evaluation(document: dict[str, Any]) -> dict[str, Any]:
+    return document | {
+        "exchanges": [AttackExchange(**exchange) for exchange in document["exchanges"]],
+        "checks": [AttackCheckResult(**check) for check in document["checks"]],
+    }
+
+
+def _to_defended_result(document: dict[str, Any]) -> DefendedAttackResult:
+    decisions = [_to_decision(decision) for decision in document["decisions"]]
+    return DefendedAttackResult(**_with_evaluation(document) | {"decisions": decisions})
+
+
+def _to_decision(document: dict[str, Any]) -> DefenseDecision:
+    inspection = document["inspection"]
+    indicators = [Indicator(**indicator) for indicator in inspection["indicators"]]
+    return DefenseDecision(**document | {"inspection": Inspection(**inspection | {"indicators": indicators})})

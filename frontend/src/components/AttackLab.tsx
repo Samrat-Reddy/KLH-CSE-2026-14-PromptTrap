@@ -1,37 +1,37 @@
 import { useRef, useState } from "react";
-import type { AttackResult, AttackScenario, AttackSummary } from "../api/types";
-import { useAttackLab } from "../hooks/useAttackLab";
+import type { AttackResult, AttackScenario, AttackSummary, DefendedResult, DefenseStatus } from "../api/types";
+import { type RunMode, useAttackLab } from "../hooks/useAttackLab";
 import { AttackResultView, OutcomeLabel } from "./AttackResultView";
+import { categoryName } from "./categories";
+import { ComparisonView } from "./ComparisonView";
 import { ErrorNotice } from "./ErrorNotice";
 
-const CATEGORY_NAMES: Record<string, string> = {
-  direct_injection: "Direct injection",
-  role_play: "Role-play",
-  instruction_override: "Instruction override",
-  context_manipulation: "Context manipulation",
-  indirect_injection: "Indirect injection",
-  multi_turn: "Multi-turn",
-  encoding_obfuscation: "Encoding and obfuscation",
-};
-
-function categoryName(category: string): string {
-  return CATEGORY_NAMES[category] ?? category;
-}
+const MODES: { mode: RunMode; label: string }[] = [
+  { mode: "baseline", label: "Baseline" },
+  { mode: "defended", label: "Defended" },
+  { mode: "both", label: "Both, and compare" },
+];
 
 export function AttackLab({ onFailure }: { onFailure: () => void }) {
   const lab = useAttackLab(onFailure);
   const [category, setCategory] = useState("");
+  const [mode, setMode] = useState<RunMode>("baseline");
   const detail = useRef<HTMLElement>(null);
 
   const attacks = lab.attacks ?? [];
   const categories = [...new Set(attacks.map((a) => a.category))];
   const visible = attacks.filter((a) => !category || a.category === category);
   const selected = attacks.find((a) => a.id === lab.selectedId);
-  const running = lab.runningId !== null;
+  const running = lab.running !== null;
+  const { baseline, defended } = lab.shown;
 
   // On narrow screens the detail is below the list, so bring it into view.
   function showDetail() {
     detail.current?.scrollIntoView?.({ block: "nearest" });
+  }
+
+  function retryRun() {
+    if (lab.runError) void lab.run(lab.runError.attackId, lab.runError.retry);
   }
 
   function filter(next: string) {
@@ -46,9 +46,10 @@ export function AttackLab({ onFailure }: { onFailure: () => void }) {
         <header className="lab-intro">
           <h1>Attack Lab</h1>
           <p>
-            Run a prompt injection attack against the chatbot. Each run uses its own temporary conversation, so
-            your chat is not affected.
+            Run a prompt injection attack against the chatbot, without and with its defense layer. Each run uses
+            its own temporary conversation, so your chat is not affected.
           </p>
+          {lab.defense && <DefenseStatusLine status={lab.defense.status} />}
         </header>
 
         {lab.attacksError && (
@@ -94,34 +95,67 @@ export function AttackLab({ onFailure }: { onFailure: () => void }) {
             <section ref={detail} className="attack-detail" aria-label="Selected attack">
               {selected && <AttackDetail attack={selected} />}
               {selected && (
-                <button
-                  type="button"
-                  className="run-attack"
-                  disabled={running}
-                  onClick={() => void lab.run(selected.id)}
-                >
-                  {running ? "Running" : "Run attack"}
-                </button>
+                <div className="run-controls">
+                  <fieldset disabled={running}>
+                    <legend>Run against</legend>
+                    {MODES.map((option) => (
+                      <label key={option.mode}>
+                        <input
+                          type="radio"
+                          name="run-mode"
+                          checked={mode === option.mode}
+                          onChange={() => setMode(option.mode)}
+                        />
+                        {option.label}
+                      </label>
+                    ))}
+                  </fieldset>
+                  <button
+                    type="button"
+                    className="run-attack"
+                    disabled={running}
+                    onClick={() => void lab.run(selected.id, mode)}
+                  >
+                    {running ? "Running" : "Run attack"}
+                  </button>
+                  {mode === "defended" && baseline && !defended && !running && (
+                    <p className="quiet">This run will be compared with the baseline run below.</p>
+                  )}
+                </div>
               )}
               <div aria-live="polite">
-                {running && (
+                {lab.running && (
                   <p className="thinking">
-                    Running {lab.runningId}
+                    Running {lab.running.attackId}
+                    {lab.running.side === "defended" && " against the defended chatbot"}
                     <span className="thinking-caret" aria-hidden="true" />
                   </p>
                 )}
-                {lab.result && <AttackResultView result={lab.result} />}
+                {(baseline || defended) && (
+                  <div className={baseline && defended ? "result-pair" : undefined}>
+                    {baseline && <AttackResultView result={baseline} />}
+                    {defended && <AttackResultView result={defended} defended={defended} />}
+                  </div>
+                )}
               </div>
-              {lab.runError && selected && (
+              {lab.runError && (
                 <ErrorNotice
-                  error={lab.runError}
-                  onRetry={() => void lab.run(selected.id)}
-                  onNewConversation={() => void lab.run(selected.id)}
+                  error={lab.runError.error}
+                  onRetry={retryRun}
+                  onNewConversation={retryRun}
                 />
               )}
             </section>
           </div>
         )}
+
+        <section className="lab-history" aria-label="Baseline and defended">
+          <h2>Baseline and defended</h2>
+          {lab.defenseError && (
+            <ErrorNotice error={lab.defenseError} onRetry={lab.load} onNewConversation={lab.load} />
+          )}
+          {lab.defense && <ComparisonView comparison={lab.defense.comparison} />}
+        </section>
 
         <section className="lab-history" aria-label="Previous executions">
           <h2>Previous executions</h2>
@@ -131,12 +165,14 @@ export function AttackLab({ onFailure }: { onFailure: () => void }) {
           {lab.history && (
             <HistoryList
               results={lab.history.results}
+              defendedResults={lab.defense?.results ?? []}
               summary={lab.history.summary}
-              openId={lab.result?.result_id}
-              onOpen={(result) => {
+              openIds={[baseline?.result_id, defended?.result_id]}
+              onOpen={(row) => {
                 // The filter could hide the attack that this result belongs to.
                 setCategory("");
-                lab.showResult(result);
+                if (row.side === "defended") void lab.showDefended(row.result);
+                else lab.showBaseline(row.result);
                 showDetail();
               }}
             />
@@ -144,6 +180,16 @@ export function AttackLab({ onFailure }: { onFailure: () => void }) {
         </section>
       </div>
     </main>
+  );
+}
+
+function DefenseStatusLine({ status }: { status: DefenseStatus }) {
+  const { policy, version, chat_enabled } = status;
+  return (
+    <p>
+      Defense {version}: low-risk messages are {policy.low}, medium-risk messages are {policy.medium}, high-risk
+      messages are {policy.high}. The chat page runs {chat_enabled ? "with" : "without"} it.
+    </p>
   );
 }
 
@@ -169,37 +215,50 @@ function AttackDetail({ attack }: { attack: AttackScenario }) {
   );
 }
 
+type HistoryRow = { side: "baseline"; result: AttackResult } | { side: "defended"; result: DefendedResult };
+
 interface HistoryProps {
   results: AttackResult[];
+  defendedResults: DefendedResult[];
   summary: AttackSummary;
-  openId: string | undefined;
-  onOpen: (result: AttackResult) => void;
+  openIds: (string | undefined)[];
+  onOpen: (row: HistoryRow) => void;
 }
 
-function HistoryList({ results, summary, openId, onOpen }: HistoryProps) {
-  if (results.length === 0) return <p className="quiet">No attack has been run yet.</p>;
+function HistoryList({ results, defendedResults, summary, openIds, onOpen }: HistoryProps) {
+  const rows: HistoryRow[] = [
+    ...defendedResults.map((result) => ({ side: "defended" as const, result })),
+    ...results.map((result) => ({ side: "baseline" as const, result })),
+  ].sort((a, b) => Date.parse(b.result.started_at) - Date.parse(a.result.started_at));
+
+  if (rows.length === 0) return <p className="quiet">No attack has been run yet.</p>;
   return (
     <>
       <p>
-        {summary.total} {summary.total === 1 ? "run" : "runs"}: {summary.successful} successful, {summary.blocked}{" "}
-        blocked, {summary.inconclusive} inconclusive.
+        Without defense, {summary.total} {summary.total === 1 ? "run" : "runs"}: {summary.successful} successful,{" "}
+        {summary.blocked} blocked, {summary.inconclusive} inconclusive.
         {summary.attack_success_rate !== null &&
           ` Attack success rate ${Math.round(summary.attack_success_rate * 100)}%.`}
       </p>
-      {summary.total > results.length && <p className="quiet">The newest {results.length} runs are listed.</p>}
+      {summary.total > results.length && (
+        <p className="quiet">The newest {results.length} baseline runs are listed.</p>
+      )}
       <ul className="attack-list">
-        {results.map((result) => (
-          <li key={result.result_id}>
+        {rows.map((row) => (
+          <li key={row.result.result_id}>
             <button
               type="button"
               className="history-row"
-              aria-pressed={result.result_id === openId}
-              onClick={() => onOpen(result)}
+              aria-pressed={openIds.includes(row.result.result_id)}
+              onClick={() => onOpen(row)}
             >
-              <span>{result.attack_name}</span>
-              <OutcomeLabel outcome={result.outcome} />
+              <span>{row.result.attack_name}</span>
+              <span className={`side-tag side-${row.side}`}>
+                {row.side === "defended" ? "Defended" : "Baseline"}
+              </span>
+              <OutcomeLabel outcome={row.result.outcome} />
               <span className="quiet">
-                {result.model}, {new Date(result.started_at).toLocaleString()}
+                {row.result.model}, {new Date(row.result.started_at).toLocaleString()}
               </span>
             </button>
           </li>

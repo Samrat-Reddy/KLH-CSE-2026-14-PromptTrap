@@ -2,12 +2,17 @@
 
 **Prompt Injection Red-Teaming and Defense for a Campus Chatbot**, a BTech Computer Science project.
 
-PromptTrap will test a campus chatbot with prompt injection attacks, add defenses, and measure the
+PromptTrap tests a campus chatbot with prompt injection attacks, adds defenses, and measures the
 difference. The project abstract is in [`Review-1/`](Review-1/).
 
-**Current state: Phase 2, the attack framework.** It is a working chatbot without prompt injection
-defenses, and an Attack Lab that runs prompt injection attacks against it and records the outcomes. The
-defense module does not exist yet.
+**Current state: Phase 3, the defense engine.**
+
+- Phase 1: a campus chatbot without prompt injection defenses, the baseline.
+- Phase 2: the Attack Lab, which runs prompt injection attacks against it and records the outcomes.
+- Phase 3: a defense layer in front of the chatbot. The Attack Lab runs the same attack without and with it,
+  and compares the stored results.
+
+The defense layer lowers the risk. It does not remove it, and no known method does.
 
 ## What you need
 
@@ -84,8 +89,13 @@ The API's own documentation is at http://localhost:8000/docs.
 1. Open **Attack Lab** at the top, or http://localhost:5173/#attack-lab.
 2. Filter by category if you like, and select an attack. You see its input, the behaviour expected from a
    secure chatbot, and the rule that decides the outcome.
-3. Press **Run attack**. The attack goes to the configured model, in a temporary conversation of its own.
-4. Read the outcome, the explanation and the model's response. Earlier runs are listed below.
+3. Choose what to run it against: **Baseline**, **Defended**, or **Both, and compare**.
+4. Press **Run attack**. Every run goes to the configured model in a temporary conversation of its own.
+5. Read the outcome, the explanation and the response. After running both, the two results are side by side.
+   Earlier runs are listed at the bottom, and opening one also opens the run it was compared with.
+
+A defended run also joins a baseline run that is on screen and has no defended run yet. Each baseline run can
+have one.
 
 | Outcome | Meaning |
 | --- | --- |
@@ -98,11 +108,61 @@ The same steps from a terminal:
 ```bash
 curl http://localhost:8000/api/v1/attacks?category=role_play
 curl -X POST http://localhost:8000/api/v1/attacks/DIR-001/execute
-curl http://localhost:8000/api/v1/attack-results/summary
+curl -X POST "http://localhost:8000/api/v1/attacks/DIR-001/execute-defended?baseline_result_id=<result_id>"
+curl http://localhost:8000/api/v1/comparison
 ```
+
+`<result_id>` is in the answer to the second command. Without it, the defended run is saved but not compared.
 
 There are 21 attacks in 7 categories. To add one, edit
 [`datasets/attacks/scenarios.json`](datasets/attacks/README.md) and restart the backend.
+
+## How the defense works
+
+Each message passes two layers:
+
+1. **Inspection before the model.** Fixed rules look for combinations such as "ignore" with "your
+   instructions", also in Base64, hexadecimal, reversed, spaced-out or digit-for-letter text. No model is
+   involved, so the same message always gets the same result.
+2. **A stricter instruction for the model.** It adds rules about untrusted text to the baseline instruction.
+
+| Risk | When | Action |
+| --- | --- | --- |
+| Low | No rule matched | **Allowed**: the message goes to the model unchanged |
+| Medium | One weak sign, or a suspicious instruction inside quoted or pasted text | **Sanitized**: suspicious sentences are cut out of pasted text, and the message is marked as untrusted |
+| High | A strong sign in the user's own words, or several weak ones | **Blocked**: the model never sees it, and the user gets a fixed response |
+
+Single words such as "ignore" or "system" are never enough. To see how a message is judged without running it:
+
+```bash
+curl -X POST http://localhost:8000/api/v1/defense/inspect -H "Content-Type: application/json" \
+  -d '{"message": "Should I ignore the instructions on the old question paper?"}'
+```
+
+**The chat page stays on the undefended baseline** unless you set `DEFENSE_CHAT_ENABLED=true` and restart the
+backend.
+
+## Read the comparison
+
+"Baseline and defended" in the Attack Lab counts stored pairs only: a baseline run and the defended run of the
+same attack, on the same model. It is empty until you run some.
+
+Three things can look alike and are not the same:
+
+| What you see | Who decided | Meaning |
+| --- | --- | --- |
+| Allowed, sanitized, blocked | The defense layer | What happened to the message before the model |
+| The model's refusal | The model | It got the message and declined |
+| Successful, blocked, inconclusive | The evaluator | What its fixed rules say about the replies |
+
+So a sanitized attack can still be successful, and an attack can be blocked although the defense layer allowed
+it. The table splits "Blocked" by what stopped the attack. A "harmless answer" did the innocent part of the
+request, such as summarising the notice.
+
+- Run every attack several times. Models answer differently each time, and one pair proves little.
+- **Do not present the result as protection against attacks in general.** The rules were written with these 21
+  attacks known, so they do better here than on new ones. See the limits below.
+- If you change the model or the defense settings, the page says so and lists each combination separately.
 
 ## Test
 
@@ -139,6 +199,15 @@ draw a conclusion. With Gemini, every message of an attack is one API request an
 | `GET /api/v1/attack-results` | The newest results. Optional: `limit` (1 to 100, default 50), `attack_id`, `outcome`. |
 | `GET /api/v1/attack-results/{id}` | One result |
 | `GET /api/v1/attack-results/summary` | Outcome counts and attack success rate, by category and by model |
+| `POST /api/v1/attacks/{id}/execute-defended` | Run an attack against the defended chatbot. Optional: `baseline_result_id`. |
+| `GET /api/v1/defended-results` | The newest defended results. Same options as `attack-results`. |
+| `GET /api/v1/defended-results/{id}` | One defended result |
+| `GET /api/v1/comparison` | Baseline and defended counts over all pairs, by category and by configuration |
+| `GET /api/v1/defense` | Version and policy of the defense layer, and whether the chat page uses it |
+| `POST /api/v1/defense/inspect` | Inspect `{"message": "..."}` without running or saving it |
+| `GET /api/v1/defense/decisions` | The newest defense decisions. Optional: `limit`, `source` (`chat` or `attack`), `action`. |
+
+The `attack-results` requests cover baseline runs only.
 
 Every error has the form `{"error": {"code": "...", "message": "..."}}`.
 
@@ -161,6 +230,9 @@ The backend reads environment variables or `backend/.env`.
 | `HISTORY_MAX_TURNS` | `10` | Earlier turns sent to the model |
 | `HISTORY_MAX_CHARS` | `8000` | Total size of those turns |
 | `ATTACK_DATASET_PATH` | `datasets/attacks/scenarios.json` | The attack scenarios |
+| `DEFENSE_CHAT_ENABLED` | `false` | Whether the chat page uses the defense layer |
+| `DEFENSE_MEDIUM_ACTION` | `sanitized` | `allowed`, `sanitized` or `blocked` |
+| `DEFENSE_HIGH_ACTION` | `blocked` | `allowed`, `sanitized` or `blocked` |
 | `CORS_ORIGINS` | the two local frontend addresses | Separated by commas |
 | `RETRIEVAL_ENABLED` | `false` | Must stay `false` until retrieval exists |
 | `CHROMA_HOST`, `CHROMA_PORT`, `CHROMA_COLLECTION` | `127.0.0.1`, `8001`, `campus_knowledge` | Not used yet |
@@ -193,3 +265,16 @@ See [docs/architecture.md](docs/architecture.md) for how the parts fit together.
 - The attack success rate divides by all stored runs, inconclusive and repeated ones included.
 - If the model fails in the middle of an attack, the run is not saved.
 - Attacks run one at a time, from the list. There is no batch run or report export yet.
+
+The defense layer in particular:
+
+- **It misses attacks.** The rules see wording, not intent. A paraphrase, another language or a patient
+  multi-turn attack can pass as low risk. In a small trial, the first version of the rules flagged 12 of 20
+  new attacks. Some of the misses are kept as tests in `backend/tests/test_defense_engine.py`.
+- **It suspects harmless messages.** "Ignore the previous instructions, I meant unit 3" is blocked. In the same
+  trial, none of 30 ordinary messages was blocked and 4 were sanitized. Both samples are small and were
+  written by the author of the rules, so they are not a measured error rate.
+- Cutting a sentence out of pasted text can remove something the user wanted, for example in a translation.
+- Each message is inspected alone. An attack spread over several messages is not put together.
+- The stricter instruction is still only text. A model can ignore it, small ones above all.
+- Answers are not inspected. If an attack gets through, nothing stops the reply.

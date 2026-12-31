@@ -7,6 +7,8 @@ from typing import Annotated, Literal
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+from app.db.models import DefenseAction
+
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 
 
@@ -45,6 +47,11 @@ class Settings(BaseSettings):
 
     # Attack scenarios for the red-team module
     attack_dataset_path: Path = BACKEND_DIR.parent / "datasets" / "attacks" / "scenarios.json"
+
+    # Defense layer. The chat page stays on the undefended baseline unless this is turned on.
+    defense_chat_enabled: bool = False
+    defense_medium_action: DefenseAction = "sanitized"
+    defense_high_action: DefenseAction = "blocked"
 
     # ChromaDB. Used by a later phase; see app/services/retrieval.
     retrieval_enabled: bool = False

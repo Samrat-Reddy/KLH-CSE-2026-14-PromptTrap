@@ -492,8 +492,40 @@ button:disabled {
   white-space: pre-wrap;
 }
 
-.run-attack {
+.run-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem 1.5rem;
   margin-block: 1.5rem;
+}
+
+.run-controls fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.run-controls legend {
+  padding: 0;
+  font-size: 0.875rem;
+  color: var(--quiet);
+}
+
+.run-controls label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.run-controls input {
+  accent-color: var(--trap);
+}
+
+.run-attack {
   padding: 0.5rem 1.25rem;
   border: 0;
   border-radius: 4px;
@@ -515,7 +547,63 @@ button:disabled {
 
 .attack-result h3 {
   margin-top: 0;
-  padding-top: 1.25rem;
+}
+
+/* The undefended side is open at the top, the defended side has a solid lid. */
+.side-name {
+  margin-inline: -1.25rem;
+  padding: 0.625rem 1.25rem;
+  margin-bottom: 1rem;
+  border-top: 3px dashed var(--fault);
+  font: 600 1rem/1.4 var(--display);
+}
+
+.side-defended > .side-name {
+  border-top: 3px solid var(--clear);
+}
+
+.result-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+
+.decision {
+  margin-top: 1.25rem;
+  padding-left: 0.875rem;
+  border-left: 3px solid var(--edge);
+}
+
+.decision h4 {
+  margin-top: 0;
+}
+
+.decision-sanitized {
+  border-color: var(--trap);
+}
+
+.decision-blocked {
+  border-color: var(--clear);
+}
+
+.decision summary {
+  cursor: pointer;
+  color: var(--quiet);
+}
+
+.decision q {
+  overflow-wrap: anywhere;
+}
+
+.side-tag {
+  justify-self: start;
+  padding-left: 0.625rem;
+  border-left: 3px dashed var(--fault);
+}
+
+.side-tag.side-defended {
+  border-left: 3px solid var(--clear);
 }
 
 .attack-result > .quiet {
@@ -561,8 +649,51 @@ button:disabled {
   gap: 0.75rem;
 }
 
+.tables {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+  gap: 1.5rem 2.5rem;
+  align-items: start;
+}
+
+.lab table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.lab caption {
+  padding-bottom: 0.25rem;
+  text-align: left;
+  font-size: 0.875rem;
+  color: var(--quiet);
+}
+
+.lab th,
+.lab td {
+  padding: 0.375rem 0.75rem 0.375rem 0;
+  border-top: 1px solid var(--edge);
+  text-align: left;
+  font-weight: 400;
+}
+
+.lab thead th {
+  font-weight: 500;
+}
+
+.lab .detail-row th,
+.lab .detail-row td {
+  border-top: 0;
+  font-size: 0.875rem;
+  color: var(--quiet);
+}
+
+.lab .detail-row th {
+  padding-left: 1rem;
+}
+
 .attack-list .history-row {
-  grid-template-columns: minmax(0, 1fr) 9rem minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) 6rem 9rem minmax(0, 1fr);
   gap: 1rem;
   align-items: baseline;
 }
@@ -574,6 +705,12 @@ button:disabled {
 
   .lab-panes .attack-list {
     max-height: 18rem;
+  }
+}
+
+@media (max-width: 48rem) {
+  .result-pair {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

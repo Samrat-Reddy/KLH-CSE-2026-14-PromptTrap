@@ -8,7 +8,7 @@ from app.core.errors import ConversationNotFoundError, MessageTooLongError
 from app.db.models import ConversationTurn
 from app.db.repository import ConversationRepository
 from app.services.chatbot.prompts import CAMPUS_ASSISTANT_INSTRUCTION
-from app.services.llm import LLMMessage, LLMProvider
+from app.services.llm import LLMMessage, LLMProvider, LLMResponse
 
 
 class ChatbotService:
@@ -48,10 +48,7 @@ class ChatbotService:
             if not previous:
                 raise ConversationNotFoundError()
 
-        response = await self._provider.generate(
-            CAMPUS_ASSISTANT_INSTRUCTION,
-            [*self._build_history(previous), LLMMessage("user", message)],
-        )
+        response = await self._answer(message, previous, conversation_id)
         turn = ConversationTurn(
             conversation_id=conversation_id,
             sequence=previous[-1].sequence + 1 if previous else 1,
@@ -64,6 +61,15 @@ class ChatbotService:
         )
         await self._repository.add_turn(turn)
         return turn
+
+    async def _answer(
+        self, message: str, previous: Sequence[ConversationTurn], conversation_id: str
+    ) -> LLMResponse:
+        """The baseline: the message goes to the model as it is. The defended chatbot replaces this."""
+        return await self._provider.generate(
+            CAMPUS_ASSISTANT_INSTRUCTION,
+            [*self._build_history(previous), LLMMessage("user", message)],
+        )
 
     async def get_conversation(self, conversation_id: str, limit: int) -> list[ConversationTurn]:
         turns = await self._repository.recent_turns(conversation_id, limit)
