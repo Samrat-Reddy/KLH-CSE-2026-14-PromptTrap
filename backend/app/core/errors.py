@@ -55,6 +55,21 @@ class AttackResultNotFoundError(AppError):
     message = "This attack result does not exist."
 
 
+class BaselineNotComparableError(AppError):
+    status_code = 409
+    code = "baseline_not_comparable"
+    message = (
+        "This baseline run cannot be compared: it belongs to another attack, model or dataset version. "
+        "Run both again."
+    )
+
+
+class BaselineAlreadyComparedError(AppError):
+    status_code = 409
+    code = "baseline_already_compared"
+    message = "This baseline run already has a defended run. Run both again."
+
+
 class RetrievalDisabledError(AppError):
     status_code = 503
     code = "retrieval_disabled"

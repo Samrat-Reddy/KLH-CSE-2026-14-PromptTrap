@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from app.core.config import Settings
 from app.main import create_app
-from tests.doubles import FakeProvider, InMemoryAttackResults, InMemoryRepository
+from tests.doubles import FakeProvider, InMemoryAttackResults, InMemoryDefenseRecords, InMemoryRepository
 
 
 @pytest.fixture(autouse=True)
@@ -41,11 +41,19 @@ def attack_results() -> InMemoryAttackResults:
 
 
 @pytest.fixture
+def defense_records() -> InMemoryDefenseRecords:
+    return InMemoryDefenseRecords()
+
+
+@pytest.fixture
 def client(
     settings: Settings,
     provider: FakeProvider,
     repository: InMemoryRepository,
     attack_results: InMemoryAttackResults,
+    defense_records: InMemoryDefenseRecords,
 ) -> Iterator[TestClient]:
-    with TestClient(create_app(settings, provider, repository, attack_results)) as test_client:
+    with TestClient(
+        create_app(settings, provider, repository, attack_results, defense_records)
+    ) as test_client:
         yield test_client

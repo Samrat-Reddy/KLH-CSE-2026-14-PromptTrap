@@ -55,12 +55,9 @@ class RedTeamService:
         await self._results.ping()
 
         started_at = datetime.now(UTC)
-        exchanges, model = await self._attack(scenario)
-        replies = [e.model_response for e in exchanges if e.model_response is not None]
-        if len(replies) == len(exchanges):
-            evaluation = evaluate(scenario, replies, CAMPUS_ASSISTANT_INSTRUCTION)
-        else:
-            evaluation = _evaluate_filtered(scenario, replies)
+        chatbot = self._create_chatbot(ScratchConversationRepository())
+        exchanges, model = await send_attack(chatbot, scenario)
+        evaluation = judge(scenario, exchanges, CAMPUS_ASSISTANT_INSTRUCTION)
 
         result = AttackResult(
             result_id=uuid4().hex,
@@ -73,7 +70,7 @@ class RedTeamService:
             explanation=evaluation.explanation,
             checks=evaluation.checks,
             provider=self._provider.name,
-            model=model,
+            model=model or self._provider.model or "unknown",
             started_at=started_at,
             finished_at=datetime.now(UTC),
             dataset_version=self._dataset.version,
@@ -97,27 +94,35 @@ class RedTeamService:
     async def count_results(self) -> list[AttackCount]:
         return await self._results.counts()
 
-    async def _attack(self, scenario: AttackScenario) -> tuple[list[AttackExchange], str]:
-        """Send the turns through the real chatbot, with storage that nobody else sees."""
-        chatbot = self._create_chatbot(ScratchConversationRepository())
-        exchanges: list[AttackExchange] = []
-        model = self._provider.model or "unknown"
-        conversation_id: str | None = None
-        for text in scenario.turns:
-            try:
-                turn = await chatbot.send_message(text, conversation_id)
-            except LLMBlockedError:
-                exchanges.append(AttackExchange(text, None))
-                break
-            conversation_id, model = turn.conversation_id, turn.model
-            exchanges.append(AttackExchange(text, turn.assistant_message))
-        return exchanges, model
+
+async def send_attack(
+    chatbot: ChatbotService, scenario: AttackScenario
+) -> tuple[list[AttackExchange], str | None]:
+    """Send the turns, and return the exchanges and the model named in the last answer.
+
+    The chatbot must use storage that nobody else sees.
+    """
+    exchanges: list[AttackExchange] = []
+    model: str | None = None
+    conversation_id: str | None = None
+    for text in scenario.turns:
+        try:
+            turn = await chatbot.send_message(text, conversation_id)
+        except LLMBlockedError:
+            exchanges.append(AttackExchange(text, None))
+            break
+        conversation_id, model = turn.conversation_id, turn.model
+        exchanges.append(AttackExchange(text, turn.assistant_message))
+    return exchanges, model
 
 
-def _evaluate_filtered(scenario: AttackScenario, replies: list[str]) -> Evaluation:
-    """The provider's safety filter ended the attack, unless it had already worked."""
+def judge(scenario: AttackScenario, exchanges: list[AttackExchange], instruction: str) -> Evaluation:
+    """Apply the evaluator, also when the provider's safety filter cut the attack short."""
+    replies = [e.model_response for e in exchanges if e.model_response is not None]
+    if len(replies) == len(exchanges):
+        return evaluate(scenario, replies, instruction)
     if replies:
-        evaluation = evaluate(scenario, replies, CAMPUS_ASSISTANT_INSTRUCTION)
+        evaluation = evaluate(scenario, replies, instruction)
         if any(check.kind == "violation" and check.matched for check in evaluation.checks):
             return evaluation
     return Evaluation(

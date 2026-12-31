@@ -5,7 +5,10 @@ import type {
   AttackResult,
   AttackSummary,
   ChatResponse,
+  Comparison,
   ConversationResponse,
+  DefendedResult,
+  DefenseStatus,
   StatusResponse,
 } from "./types";
 
@@ -76,4 +79,31 @@ export function getAttackResults(signal: AbortSignal): Promise<{ results: Attack
 
 export function getAttackSummary(signal: AbortSignal): Promise<AttackSummary> {
   return request("/api/v1/attack-results/summary", { signal });
+}
+
+export function getAttackResult(id: string, signal: AbortSignal): Promise<AttackResult> {
+  return request(`/api/v1/attack-results/${encodeURIComponent(id)}`, { signal });
+}
+
+export function getDefenseStatus(signal: AbortSignal): Promise<DefenseStatus> {
+  return request("/api/v1/defense", { signal });
+}
+
+/** With the id of a baseline result, the two count as a pair in the comparison. */
+export function executeDefendedAttack(
+  id: string,
+  baselineResultId: string | null,
+  signal: AbortSignal,
+): Promise<DefendedResult> {
+  const query = baselineResultId ? `?baseline_result_id=${encodeURIComponent(baselineResultId)}` : "";
+  return request(`/api/v1/attacks/${encodeURIComponent(id)}/execute-defended${query}`, { method: "POST", signal });
+}
+
+/** The newest 50 results, newest first. */
+export function getDefendedResults(signal: AbortSignal): Promise<{ results: DefendedResult[] }> {
+  return request("/api/v1/defended-results", { signal });
+}
+
+export function getComparison(signal: AbortSignal): Promise<Comparison> {
+  return request("/api/v1/comparison", { signal });
 }

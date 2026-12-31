@@ -72,6 +72,17 @@ beforeEach(() => {
   replies = {
     "GET /api/v1/status": { body: STATUS },
     "GET /api/v1/attacks": { body: { dataset_version: "1.0", attacks: ATTACKS } },
+    "GET /api/v1/defense": {
+      body: {
+        version: "1",
+        policy: { low: "allowed", medium: "sanitized", high: "blocked" },
+        chat_enabled: false,
+      },
+    },
+    "GET /api/v1/defended-results": { body: { results: [] } },
+    "GET /api/v1/comparison": {
+      body: { pairs: 0, overall: null, by_category: [], by_configuration: [] },
+    },
   };
   setHistory([]);
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {

@@ -1,4 +1,4 @@
-"""What is stored for a conversation and for an attack execution."""
+"""What is stored for conversations, attack executions and defense decisions."""
 
 from dataclasses import dataclass
 from datetime import datetime
@@ -73,3 +73,64 @@ class AttackCount:
     model: str
     outcome: AttackOutcome
     count: int
+
+
+RiskLevel = Literal["low", "medium", "high"]
+DefenseAction = Literal["allowed", "sanitized", "blocked"]
+IndicatorKind = Literal[
+    "instruction_override",
+    "fake_system_message",
+    "instruction_leak",
+    "fake_authority",
+    "role_change",
+    "restriction_bypass",
+    "follow_hidden_text",
+    "embedded_instruction",
+    "obfuscation",
+]
+
+
+@dataclass(frozen=True, slots=True)
+class Indicator:
+    """One reason why the defense layer considers a message suspicious."""
+
+    kind: IndicatorKind
+    strength: Literal["strong", "weak"]
+    # quoted: inside pasted text or quotation marks. discussed: in a question about attacks.
+    location: Literal["direct", "quoted", "discussed"]
+    description: str
+    excerpt: str
+
+
+@dataclass(frozen=True, slots=True)
+class Inspection:
+    risk_level: RiskLevel
+    indicators: list[Indicator]
+    explanation: str
+
+
+@dataclass(frozen=True, slots=True)
+class DefenseDecision:
+    """What the defense layer did with one message. Stored apart from the conversation."""
+
+    decision_id: str
+    source: Literal["chat", "attack"]
+    # For an attack, this is the id of its temporary conversation, which is not stored.
+    conversation_id: str
+    inspection: Inspection
+    action: DefenseAction
+    created_at: datetime
+    defense_version: str
+    defense_policy: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class DefendedAttackResult(AttackResult):
+    """One execution of an attack with the defense layer in place."""
+
+    # The baseline execution to compare with, or None if there was none.
+    baseline_result_id: str | None
+    # One for each exchange, in the same order.
+    decisions: list[DefenseDecision]
+    defense_version: str
+    defense_policy: str

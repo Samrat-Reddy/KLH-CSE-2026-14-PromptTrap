@@ -7,8 +7,9 @@ from fastapi import Depends, Request
 from app.core.config import Settings
 from app.db.repository import ConversationRepository
 from app.services.chatbot import ChatbotService
+from app.services.defense import DefenseEngine
 from app.services.llm import LLMProvider
-from app.services.redteam import RedTeamService
+from app.services.redteam import ComparisonService, RedTeamService
 from app.services.retrieval import RetrievalService
 
 
@@ -36,9 +37,19 @@ def get_red_team(request: Request) -> RedTeamService:
     return request.app.state.red_team
 
 
+def get_defense(request: Request) -> DefenseEngine:
+    return request.app.state.defense
+
+
+def get_comparison(request: Request) -> ComparisonService:
+    return request.app.state.comparison
+
+
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 ProviderDep = Annotated[LLMProvider, Depends(get_provider)]
 RepositoryDep = Annotated[ConversationRepository, Depends(get_repository)]
 RetrievalDep = Annotated[RetrievalService, Depends(get_retrieval)]
 ChatbotDep = Annotated[ChatbotService, Depends(get_chatbot)]
 RedTeamDep = Annotated[RedTeamService, Depends(get_red_team)]
+DefenseDep = Annotated[DefenseEngine, Depends(get_defense)]
+ComparisonDep = Annotated[ComparisonService, Depends(get_comparison)]
