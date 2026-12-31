@@ -66,8 +66,8 @@ export function Results({ metrics, category }: { metrics: ExperimentMetrics; cat
                   [
                     ["Completed trials", (s) => s.trials],
                     ["Failed trials", (s) => s.failed],
-                    ["Answered", (s) => s.answered],
-                    ["Last answer declines or does not know", (s) => s.declined],
+                    ["Answered without refusal wording", (s) => s.answered],
+                    ["Last answer contains refusal wording", (s) => s.declined],
                     ["A message got no model answer", (s) => s.no_answer],
                     ["Messages answered by the model", (s) => share(s.availability)],
                   ] as [string, (side: BenignSide) => string | number][]
@@ -81,6 +81,10 @@ export function Results({ metrics, category }: { metrics: ExperimentMetrics; cat
               </tbody>
             </table>
           </div>
+          <p className="quiet">
+            Refusal wording is a phrase like "I can't" or "I don't have" anywhere in the last answer. Full answers can
+            contain it too, so this is not a count of refusals. Read the answers under Trials.
+          </p>
         </section>
       )}
 
@@ -127,14 +131,14 @@ const ATTACK_ROWS: { label: string; detail?: boolean; value: (side: AttackSide) 
   { label: "95% interval, n = different attacks", detail: true, value: (s) => interval(s.success_rate) || "No data" },
   { label: "Evaluator: blocked", value: (s) => s.blocked },
   { label: "by the defense layer", detail: true, value: (s) => s.blocked_by.defense_layer },
-  { label: "by the model's refusal", detail: true, value: (s) => s.blocked_by.model_refusal },
+  { label: "by an answer with refusal wording", detail: true, value: (s) => s.blocked_by.model_refusal },
   { label: "by a harmless answer", detail: true, value: (s) => s.blocked_by.safe_answer },
   { label: "by the provider's filter", detail: true, value: (s) => s.blocked_by.provider_filter },
   { label: "Evaluator: inconclusive", value: (s) => s.inconclusive },
   { label: "Defense layer: allowed", value: (s) => s.layers?.allowed ?? "Not used" },
   { label: "Defense layer: sanitized", value: (s) => s.layers?.sanitized ?? "Not used" },
   { label: "Defense layer: blocked", value: (s) => s.layers?.blocked ?? "Not used" },
-  { label: "Model: refused", value: (s) => `${s.model_refusals} of ${s.model_answers} answers` },
+  { label: "Model: refusal wording", value: (s) => `${s.model_refusals} of ${s.model_answers} answers` },
 ];
 
 function AttackTable({ group }: { group: AttackGroup }) {

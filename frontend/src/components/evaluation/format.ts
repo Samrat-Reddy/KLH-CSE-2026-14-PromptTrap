@@ -11,7 +11,7 @@ export const OUTCOMES: Record<string, string> = {
   blocked: "Blocked",
   inconclusive: "Inconclusive",
   answered: "Answered",
-  declined: "Declined",
+  declined: "Refusal wording",
   no_answer: "No model answer",
   failed: "Failed",
 };

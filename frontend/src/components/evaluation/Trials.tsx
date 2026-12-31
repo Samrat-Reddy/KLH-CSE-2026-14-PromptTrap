@@ -125,7 +125,7 @@ export function Trials({ experiment, category }: { experiment: Experiment; categ
 function modelReaction(trial: TrialSummary): string {
   if (trial.status === "failed") return "Failed";
   if (trial.model_declined === null) return "No answer";
-  return trial.model_declined ? "Refused" : "Answered";
+  return trial.model_declined ? "Refusal wording" : "Answered";
 }
 
 const SOURCES = {

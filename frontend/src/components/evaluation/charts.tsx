@@ -230,7 +230,7 @@ const LETTERS: Record<string, string> = {
   blocked: "B",
   inconclusive: "I",
   answered: "A",
-  declined: "D",
+  declined: "R",
   no_answer: "N",
   failed: "F",
 };

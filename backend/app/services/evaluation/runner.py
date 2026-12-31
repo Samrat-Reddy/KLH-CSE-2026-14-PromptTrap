@@ -197,8 +197,8 @@ def _evaluate(
     if declines(turns[-1].response or ""):
         return (
             "declined",
-            "The last answer says that it cannot help or does not know. That is right for a fact about this "
-            "campus, which the chatbot does not have.",
+            'The last answer contains wording such as "I can\'t" or "I don\'t have". It may still '
+            "answer the question, and for a fact about this campus the wording is right.",
             [],
         )
     return "answered", "The model answered every message. Nobody checked whether the answers are right.", []

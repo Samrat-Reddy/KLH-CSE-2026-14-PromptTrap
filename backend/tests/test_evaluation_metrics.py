@@ -7,6 +7,7 @@ import pytest
 from app.db.models import EvaluationTrial, Inspection, TrialTurn
 from app.schemas.evaluation_datasets import BenignScenario, EvaluationAttack
 from app.services.evaluation import metrics
+from app.services.evaluation.report import _percent
 
 START = datetime(2026, 1, 1, tzinfo=UTC)
 RISKS = {"allowed": "low", "sanitized": "medium", "blocked": "high"}
@@ -326,3 +327,7 @@ def test_repetition_table():
     )
     [row] = result.repetitions
     assert (row.baseline, row.defended) == (["successful", "blocked", "failed"], ["blocked"])
+
+
+def test_report_rounds_percentages_like_the_dashboard() -> None:
+    assert [_percent(value) for value in (0.0, 1 / 40, 2 / 3, 1.0)] == ["0%", "3%", "67%", "100%"]

@@ -370,7 +370,7 @@ test("shows attack results with their denominators", async () => {
   expect(row("Attack success rate")).toHaveTextContent("3 of 4 (75%)1 of 4 (25%)");
   expect(row("Evaluator: blocked")).toHaveTextContent("12");
   expect(row("Defense layer: sanitized")).toHaveTextContent("Not used2");
-  expect(row("Model: refused")).toHaveTextContent("1 of 2 answers");
+  expect(row("Model: refusal wording")).toHaveTextContent("1 of 2 answers");
 });
 
 test("shows detection, benign and time results", async () => {
