@@ -3,6 +3,7 @@ import { AttackLab } from "./components/AttackLab";
 import { Composer } from "./components/Composer";
 import { EmptyState } from "./components/EmptyState";
 import { ErrorNotice } from "./components/ErrorNotice";
+import { EvaluationPage } from "./components/evaluation/EvaluationPage";
 import { Logo } from "./components/Logo";
 import { ModelIndicator } from "./components/ModelIndicator";
 import { Transcript } from "./components/Transcript";
@@ -53,6 +54,9 @@ export function App() {
           <a href="#attack-lab" aria-current={view === "attack-lab" ? "page" : undefined}>
             Attack Lab
           </a>
+          <a href="#evaluation" aria-current={view === "evaluation" ? "page" : undefined}>
+            Evaluation
+          </a>
         </nav>
         <ModelIndicator server={server} />
         {view === "chat" && (
@@ -68,9 +72,9 @@ export function App() {
         )}
       </header>
 
-      {view === "attack-lab" ? (
-        <AttackLab onFailure={refresh} />
-      ) : (
+      {view === "attack-lab" && <AttackLab onFailure={refresh} />}
+      {view === "evaluation" && <EvaluationPage onFailure={refresh} />}
+      {view === "chat" && (
         <>
           <main className="main">
             <div className="column">

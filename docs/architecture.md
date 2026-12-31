@@ -1,4 +1,4 @@
-# Architecture (Phase 3)
+# Architecture (Phase 4)
 
 ```
 React frontend ──HTTP──> FastAPI routes ──> ChatbotService ──┬──> LLMProvider ──> Ollama or Gemini
@@ -14,6 +14,12 @@ FastAPI routes ──> ComparisonService ──┬──> DefendedChatbotService
                                        ├──> the same evaluator
                                        └──> DefenseRepository ──> MongoDB
 
+FastAPI routes ──> EvaluationService ──┬──> TrialRunner, one trial at a time
+                                       │        ├──> ChatbotService or DefendedChatbotService, temporary storage
+                                       │        └──> the same evaluator
+                                       ├──> metrics, report, export (computed from stored trials)
+                                       └──> EvaluationRepository ──> MongoDB
+
 RetrievalService (ChromaDB): interface only, not connected to the chatbot yet
 ```
 
@@ -26,6 +32,7 @@ RetrievalService (ChromaDB): interface only, not connected to the chatbot yet
 | `services/llm/` | One interface, one adapter for each provider | Chat rules, storage |
 | `services/defense/` | Inspecting a message, choosing an action, sanitizing | The chatbot, the attacks, HTTP, MongoDB, models |
 | `services/redteam/` | Reading the attack dataset, running attacks without and with defense, evaluating replies | HTTP, MongoDB, which provider is used |
+| `services/evaluation/` | Evaluation datasets, experiments, metrics, report and export | HTTP, MongoDB, which provider is used |
 | `services/retrieval/` | Interface for the future knowledge base | |
 | `db/` | Saving and reading conversations and attack results | HTTP, model providers |
 | `schemas/` | Pydantic models for requests, responses and documents | |
@@ -120,6 +127,33 @@ In the chat this happens only with `DEFENSE_CHAT_ENABLED=true`. A blocked turn i
 - `GET /api/v1/comparison` computes everything from the stored pairs on each request. Nothing is precomputed.
 - A multi-turn attack continues after a blocked message, as a real attacker would.
 
+## Experiments
+
+| File in `services/evaluation` | Responsibility |
+| --- | --- |
+| `datasets.py` | Reads the datasets, wraps the 21 known attacks, computes fingerprints |
+| `runner.py` | Runs one trial and measures the time of the defense and of the model separately |
+| `service.py` | Creates, starts, resumes and stops experiments, and loads their results |
+| `metrics.py` | Every number, as pure functions over stored trials. Definitions: [evaluation.md](evaluation.md) |
+| `report.py`, `export.py` | Markdown, CSV and JSON from the same data |
+
+1. Creating an experiment stores its plan, the current configuration, and a copy of its datasets. Nothing runs yet.
+2. Starting it creates one background task in the server process. A second experiment is refused meanwhile, so that
+   trials do not compete for the model.
+3. Each trial builds the same chatbot classes as the chat and the Attack Lab, with fresh storage in memory. The
+   defense engine and the provider are only wrapped in a clock.
+4. Each trial is saved when it ends, and never changed. A model error gives a failed trial without an outcome. After
+   three errors in a row that would also hit the next trial, such as an unreachable model, the experiment stops.
+5. When every trial was attempted, the metrics are computed and stored with the experiment. The API computes them
+   again from the trials on each request.
+
+**Resuming** compares the plan with the stored trials and runs what is missing or failed. Before that, the current
+configuration must equal the stored one. It includes hashes of the source files of the defense and the evaluator, so
+an edited rule is noticed even if nobody raised `DEFENSE_VERSION`.
+
+An experiment that the database calls "running" while this server is not running it was cut off, and is shown as
+interrupted. This works because one server process owns the database.
+
 ## Stored data
 
 Collection `conversation_turns`, one document for each turn:
@@ -171,8 +205,41 @@ Collection `defense_decisions`, one document for each inspected message:
 | `created_at` | Time (UTC) |
 | `defense_version`, `defense_policy` | What made the decision |
 
+The decisions of evaluation trials are not in this collection. They are part of the trial.
+
 The whole message is not copied into this log. An excerpt of up to 120 characters is, so treat the log like the
 conversations themselves.
+
+Collection `evaluation_experiments`, one document for each experiment:
+
+| Field | Meaning |
+| --- | --- |
+| `experiment_id`, `name` | Random 128-bit identifier made by the server, and the user's title |
+| `status`, `stop_reason` | `created`, `running`, `stopped` or `completed`, and why it stopped |
+| `datasets` | For each: name, version, split, fingerprint, author, whether the author saw the rules, and the chosen scenario ids |
+| `categories`, `sides`, `repetitions` | The rest of the selection |
+| `configuration` | Provider, model, defense version, policy and code hash, evaluator version and code hash, hashes of both instructions, chat limits |
+| `planned_trials`, `completed_trials`, `failed_trials` | Skipped trials are the difference |
+| `created_at`, `started_at`, `completed_at` | Times (UTC) |
+| `metrics` | The metrics at completion, otherwise null |
+
+Collection `evaluation_trials`, one document for each attempt at a trial:
+
+| Field | Meaning |
+| --- | --- |
+| `trial_id`, `experiment_id` | Identifiers. Model and defense configuration are in the experiment. |
+| `trial_key`, `attempt` | `dataset/scenario/repetition/side`, and 1 or more after failures |
+| `dataset`, `split`, `scenario_id`, `category`, `side`, `repetition` | What ran |
+| `status`, `error_code`, `error_message` | `completed`, or `failed` and why |
+| `turns` | For each message: response, what gave it, inspection, action, and the times of defense and model. The message itself is in the dataset copy. |
+| `outcome`, `explanation`, `checks` | The evaluator's reading. The outcome is null for a failed trial. |
+| `model_declined` | Whether the last model answer is worded as a refusal |
+| `started_at`, `finished_at` | Times (UTC) |
+
+A unique index on `experiment_id`, `trial_key` and `attempt` means that no attempt can be saved twice.
+
+Collection `evaluation_datasets` holds one copy of each dataset content that was ever used: `fingerprint` (unique) and
+`content`. Experiments share the copies.
 
 ## Changing the defense rules
 

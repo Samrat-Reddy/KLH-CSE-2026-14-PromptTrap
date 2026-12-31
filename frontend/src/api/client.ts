@@ -9,7 +9,14 @@ import type {
   ConversationResponse,
   DefendedResult,
   DefenseStatus,
+  EvaluationDataset,
+  Experiment,
+  ExperimentMetrics,
+  ExperimentPlan,
+  ConfigurationSummary,
   StatusResponse,
+  Trial,
+  TrialSummary,
 } from "./types";
 
 const BASE_URL = (import.meta.env.VITE_API_BASE_URL || "http://localhost:8000").replace(/\/+$/, "");
@@ -106,4 +113,75 @@ export function getDefendedResults(signal: AbortSignal): Promise<{ results: Defe
 
 export function getComparison(signal: AbortSignal): Promise<Comparison> {
   return request("/api/v1/comparison", { signal });
+}
+
+const EVALUATION = "/api/v1/evaluation";
+const experimentPath = (id: string) => `${EVALUATION}/experiments/${encodeURIComponent(id)}`;
+
+/** Leaves out the filters that are not set. */
+function query(filters: Record<string, string | number>): string {
+  const set = Object.entries(filters).filter(([, value]) => value !== "");
+  return set.length ? `?${new URLSearchParams(set.map(([name, value]) => [name, String(value)]))}` : "";
+}
+
+export function getEvaluationDatasets(signal: AbortSignal): Promise<{ datasets: EvaluationDataset[] }> {
+  return request(`${EVALUATION}/datasets`, { signal });
+}
+
+export function getExperiments(signal: AbortSignal): Promise<{ experiments: Experiment[] }> {
+  return request(`${EVALUATION}/experiments`, { signal });
+}
+
+export function createExperiment(plan: ExperimentPlan, signal: AbortSignal): Promise<Experiment> {
+  return request(`${EVALUATION}/experiments`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(plan),
+    signal,
+  });
+}
+
+export function getExperiment(id: string, signal: AbortSignal): Promise<Experiment> {
+  return request(experimentPath(id), { signal });
+}
+
+/** Starts an experiment, or resumes it without repeating complete trials. */
+export function startExperiment(id: string, signal: AbortSignal): Promise<Experiment> {
+  return request(`${experimentPath(id)}/start`, { method: "POST", signal });
+}
+
+export function stopExperiment(id: string, signal: AbortSignal): Promise<Experiment> {
+  return request(`${experimentPath(id)}/stop`, { method: "POST", signal });
+}
+
+export function getExperimentMetrics(
+  id: string,
+  signal: AbortSignal,
+): Promise<{ final: boolean; metrics: ExperimentMetrics }> {
+  return request(`${experimentPath(id)}/metrics`, { signal });
+}
+
+export function getTrials(
+  id: string,
+  filters: Record<string, string | number>,
+  signal: AbortSignal,
+): Promise<{ total: number; trials: TrialSummary[] }> {
+  return request(`${experimentPath(id)}/trials${query(filters)}`, { signal });
+}
+
+export function getTrial(experimentId: string, trialId: string, signal: AbortSignal): Promise<Trial> {
+  return request(`${experimentPath(experimentId)}/trials/${encodeURIComponent(trialId)}`, { signal });
+}
+
+export function getEvaluationSummary(
+  filters: Record<string, string>,
+  signal: AbortSignal,
+): Promise<{ results: ConfigurationSummary[] }> {
+  return request(`${EVALUATION}/summary${query(filters)}`, { signal });
+}
+
+/** Addresses of the files that the browser downloads itself. */
+export function downloadUrls(id: string): { report: string; csv: string; json: string } {
+  const base = `${BASE_URL}${experimentPath(id)}`;
+  return { report: `${base}/report`, csv: `${base}/export?format=csv`, json: `${base}/export?format=json` };
 }
