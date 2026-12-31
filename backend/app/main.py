@@ -9,21 +9,31 @@ from fastapi.middleware.cors import CORSMiddleware
 from app import __version__
 from app.api.error_handlers import register_error_handlers
 from app.api.middleware import RequestSizeLimitMiddleware, UnexpectedErrorMiddleware
-from app.api.routes import attacks, chat, comparison, defense, health
+from app.api.routes import attacks, chat, comparison, defense, evaluation, health
 from app.core.config import Settings, get_settings
 from app.db.mongo import (
     ATTACK_COLLECTION,
     COLLECTION,
+    DATASET_COLLECTION,
     DECISION_COLLECTION,
     DEFENDED_COLLECTION,
+    EXPERIMENT_COLLECTION,
+    TRIAL_COLLECTION,
     MongoAttackResultRepository,
     MongoConversationRepository,
     MongoDefenseRepository,
+    MongoEvaluationRepository,
     create_client,
 )
-from app.db.repository import AttackResultRepository, ConversationRepository, DefenseRepository
+from app.db.repository import (
+    AttackResultRepository,
+    ConversationRepository,
+    DefenseRepository,
+    EvaluationRepository,
+)
 from app.services.chatbot import ChatbotService, DefendedChatbotService
 from app.services.defense import DefenseEngine, DefensePolicy
+from app.services.evaluation import EvaluationService, load_datasets
 from app.services.llm import LLMProvider, create_provider
 from app.services.redteam import ComparisonService, RedTeamService, load_dataset
 from app.services.redteam.comparison import Record
@@ -36,6 +46,7 @@ def create_app(
     repository: ConversationRepository | None = None,
     attack_results: AttackResultRepository | None = None,
     defense_records: DefenseRepository | None = None,
+    evaluation_records: EvaluationRepository | None = None,
 ) -> FastAPI:
     """Build the application. Tests pass their own provider and repositories."""
     settings = settings or get_settings()
@@ -44,7 +55,9 @@ def create_app(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # A broken dataset stops the server here, with a message that names the problem.
         dataset = load_dataset(settings.attack_dataset_path)
-        client = None if repository and attack_results and defense_records else create_client(settings)
+        evaluation_datasets = load_datasets(settings.evaluation_dataset_dir, dataset)
+        stores = (repository, attack_results, defense_records, evaluation_records)
+        client = None if all(stores) else create_client(settings)
         llm = provider or create_provider(settings)
         conversations = repository or MongoConversationRepository(
             client[settings.mongodb_database][COLLECTION]
@@ -56,6 +69,11 @@ def create_app(
         defense_store = defense_records or MongoDefenseRepository(
             client[settings.mongodb_database][DECISION_COLLECTION],
             client[settings.mongodb_database][DEFENDED_COLLECTION],
+        )
+        evaluation_store = evaluation_records or MongoEvaluationRepository(
+            client[settings.mongodb_database][EXPERIMENT_COLLECTION],
+            client[settings.mongodb_database][TRIAL_COLLECTION],
+            client[settings.mongodb_database][DATASET_COLLECTION],
         )
         engine = DefenseEngine(DefensePolicy(settings.defense_medium_action, settings.defense_high_action))
         limits = {
@@ -91,9 +109,13 @@ def create_app(
         app.state.comparison = ComparisonService(
             app.state.red_team, llm, create_attacked_chatbot, engine.policy, results, defense_store
         )
+        app.state.evaluation = EvaluationService(
+            evaluation_datasets, llm, engine.policy, limits, evaluation_store
+        )
         try:
             yield
         finally:
+            await app.state.evaluation.aclose()
             await llm.aclose()
             if client is not None:
                 await client.close()
@@ -114,6 +136,7 @@ def create_app(
     app.include_router(attacks.router)
     app.include_router(comparison.router)
     app.include_router(defense.router)
+    app.include_router(evaluation.router)
     return app
 
 

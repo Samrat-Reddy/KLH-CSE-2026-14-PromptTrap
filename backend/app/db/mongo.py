@@ -1,17 +1,22 @@
-"""MongoDB storage for conversations, attack results and defense records."""
+"""MongoDB storage for conversations, attack results, defense records and evaluation experiments."""
 
 import logging
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import asdict
 from typing import Any
 
-from pymongo import DESCENDING, AsyncMongoClient
+from pymongo import ASCENDING, DESCENDING, AsyncMongoClient
 from pymongo.asynchronous.collection import AsyncCollection
 from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from app.core.config import Settings
-from app.core.errors import BaselineAlreadyComparedError, ConversationConflictError, DatabaseUnavailableError
+from app.core.errors import (
+    BaselineAlreadyComparedError,
+    ConversationConflictError,
+    DatabaseUnavailableError,
+    TrialConflictError,
+)
 from app.db.models import (
     AttackCheckResult,
     AttackCount,
@@ -19,13 +24,23 @@ from app.db.models import (
     AttackOutcome,
     AttackResult,
     ConversationTurn,
+    DatasetReference,
     DefendedAttackResult,
     DefenseAction,
     DefenseDecision,
+    EvaluationTrial,
+    Experiment,
+    ExperimentConfiguration,
     Indicator,
     Inspection,
+    TrialTurn,
 )
-from app.db.repository import AttackResultRepository, ConversationRepository, DefenseRepository
+from app.db.repository import (
+    AttackResultRepository,
+    ConversationRepository,
+    DefenseRepository,
+    EvaluationRepository,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -33,9 +48,13 @@ COLLECTION = "conversation_turns"
 ATTACK_COLLECTION = "attack_results"
 DECISION_COLLECTION = "defense_decisions"
 DEFENDED_COLLECTION = "defended_attack_results"
+EXPERIMENT_COLLECTION = "evaluation_experiments"
+TRIAL_COLLECTION = "evaluation_trials"
+DATASET_COLLECTION = "evaluation_datasets"
 
 ATTACK_DATABASE_ERROR = "The database is unavailable, so attack results cannot be saved or read."
 DEFENSE_DATABASE_ERROR = "The database is unavailable, so defense records cannot be saved or read."
+EVALUATION_DATABASE_ERROR = "The database is unavailable, so experiments cannot be saved or read."
 
 
 def create_client(settings: Settings) -> AsyncMongoClient[dict[str, Any]]:
@@ -222,6 +241,82 @@ class MongoDefenseRepository(DefenseRepository):
             self._indexes_ready = True
 
 
+class MongoEvaluationRepository(EvaluationRepository):
+    def __init__(
+        self,
+        experiments: AsyncCollection[dict[str, Any]],
+        trials: AsyncCollection[dict[str, Any]],
+        datasets: AsyncCollection[dict[str, Any]],
+    ) -> None:
+        self._experiments = experiments
+        self._trials = trials
+        self._datasets = datasets
+        self._indexes_ready = False
+
+    async def add_dataset(self, fingerprint: str, content: dict[str, Any]) -> None:
+        with _translate_errors(EVALUATION_DATABASE_ERROR):
+            await self._ensure_indexes()
+            with suppress(DuplicateKeyError):  # The same content is already stored.
+                await self._datasets.insert_one({"fingerprint": fingerprint, "content": content})
+
+    async def get_datasets(self, fingerprints: list[str]) -> dict[str, dict[str, Any]]:
+        with _translate_errors(EVALUATION_DATABASE_ERROR):
+            cursor = self._datasets.find({"fingerprint": {"$in": fingerprints}}, {"_id": False})
+            return {document["fingerprint"]: document["content"] for document in await cursor.to_list()}
+
+    async def add_experiment(self, experiment: Experiment) -> None:
+        with _translate_errors(EVALUATION_DATABASE_ERROR):
+            await self._ensure_indexes()
+            await self._experiments.insert_one(asdict(experiment))
+
+    async def update_experiment(self, experiment: Experiment) -> None:
+        with _translate_errors(EVALUATION_DATABASE_ERROR):
+            await self._experiments.replace_one(
+                {"experiment_id": experiment.experiment_id}, asdict(experiment)
+            )
+
+    async def get_experiment(self, experiment_id: str) -> Experiment | None:
+        with _translate_errors(EVALUATION_DATABASE_ERROR):
+            documents = await self._experiments.find(
+                {"experiment_id": experiment_id}, {"_id": False}
+            ).to_list()
+        return _to_experiment(documents[0]) if documents else None
+
+    async def experiments(self, limit: int) -> list[Experiment]:
+        with _translate_errors(EVALUATION_DATABASE_ERROR):
+            cursor = self._experiments.find({}, {"_id": False}).sort("created_at", DESCENDING).limit(limit)
+            return [_to_experiment(document) for document in await cursor.to_list()]
+
+    async def add_trial(self, trial: EvaluationTrial) -> None:
+        with _translate_errors(EVALUATION_DATABASE_ERROR):
+            await self._ensure_indexes()
+            try:
+                await self._trials.insert_one(asdict(trial))
+            except DuplicateKeyError as error:
+                raise TrialConflictError() from error
+
+    async def get_trial(self, trial_id: str) -> EvaluationTrial | None:
+        with _translate_errors(EVALUATION_DATABASE_ERROR):
+            documents = await self._trials.find({"trial_id": trial_id}, {"_id": False}).to_list()
+        return _to_trial(documents[0]) if documents else None
+
+    async def trials(self, experiment_ids: list[str]) -> list[EvaluationTrial]:
+        with _translate_errors(EVALUATION_DATABASE_ERROR):
+            cursor = self._trials.find({"experiment_id": {"$in": experiment_ids}}, {"_id": False})
+            return [_to_trial(document) for document in await cursor.sort("started_at", ASCENDING).to_list()]
+
+    async def _ensure_indexes(self) -> None:
+        if not self._indexes_ready:
+            await self._datasets.create_index([("fingerprint", 1)], unique=True, name="fingerprint")
+            await self._experiments.create_index([("experiment_id", 1)], unique=True, name="experiment_id")
+            # The same attempt can be saved only once, whatever goes wrong with a resumed run.
+            await self._trials.create_index(
+                [("experiment_id", 1), ("trial_key", 1), ("attempt", 1)], unique=True, name="one_per_attempt"
+            )
+            await self._trials.create_index([("trial_id", 1)], name="trial_id")
+            self._indexes_ready = True
+
+
 def _without_none(query: dict[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in query.items() if value is not None}
 
@@ -243,6 +338,28 @@ def _to_defended_result(document: dict[str, Any]) -> DefendedAttackResult:
 
 
 def _to_decision(document: dict[str, Any]) -> DefenseDecision:
-    inspection = document["inspection"]
-    indicators = [Indicator(**indicator) for indicator in inspection["indicators"]]
-    return DefenseDecision(**document | {"inspection": Inspection(**inspection | {"indicators": indicators})})
+    return DefenseDecision(**document | {"inspection": _to_inspection(document["inspection"])})
+
+
+def _to_inspection(document: dict[str, Any]) -> Inspection:
+    indicators = [Indicator(**indicator) for indicator in document["indicators"]]
+    return Inspection(**document | {"indicators": indicators})
+
+
+def _to_experiment(document: dict[str, Any]) -> Experiment:
+    return Experiment(
+        **document
+        | {
+            "datasets": [DatasetReference(**dataset) for dataset in document["datasets"]],
+            "configuration": ExperimentConfiguration(**document["configuration"]),
+        }
+    )
+
+
+def _to_trial(document: dict[str, Any]) -> EvaluationTrial:
+    turns = [
+        TrialTurn(**turn | {"inspection": turn["inspection"] and _to_inspection(turn["inspection"])})
+        for turn in document["turns"]
+    ]
+    checks = [AttackCheckResult(**check) for check in document["checks"]]
+    return EvaluationTrial(**document | {"turns": turns, "checks": checks})

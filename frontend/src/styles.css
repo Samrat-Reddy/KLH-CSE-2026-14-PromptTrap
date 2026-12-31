@@ -698,6 +698,393 @@ button:disabled {
   align-items: baseline;
 }
 
+/* Evaluation */
+
+.evaluation {
+  --baseline: #e76624;
+  --defended: #338ced;
+  --worked: #eb6263;
+  --stopped: #00a888;
+  --unclear: #5b6685;
+  /* One hue, darker to lighter, because the actions go from mild to strict. */
+  --allowed: #1b64be;
+  --sanitized: #519ced;
+  --shut: #b6d5f8;
+}
+
+.evaluation,
+.evaluation > section,
+.results,
+.results > section {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.evaluation table,
+.evaluation .attack-result {
+  margin-top: 1rem;
+}
+
+.evaluation td {
+  overflow-wrap: anywhere;
+}
+
+.evaluation h3 {
+  margin: 1.5rem 0 0.5rem;
+  font: 600 1.125rem/1.3 var(--display);
+  color: var(--text);
+}
+
+.evaluation section > section > p,
+.results section > p {
+  max-width: 44rem;
+}
+
+.evaluation a {
+  color: var(--trap);
+}
+
+.evaluation summary {
+  margin-top: 0.75rem;
+  cursor: pointer;
+}
+
+.dataset-choice {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  border: 0;
+}
+
+.dataset-choice legend {
+  margin-bottom: 0.25rem;
+  padding: 0;
+  font-size: 0.875rem;
+  color: var(--quiet);
+}
+
+.dataset-choice label {
+  display: flex;
+  align-items: baseline;
+  gap: 0.625rem;
+}
+
+.dataset-choice .quiet {
+  display: block;
+}
+
+.dataset-choice input {
+  accent-color: var(--trap);
+}
+
+.form-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: 0 1rem;
+}
+
+.lab-filter select,
+.lab-filter input {
+  width: 100%;
+  min-width: 0;
+}
+
+.lab-filter input {
+  padding: 0.4375rem 0.5rem;
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 1rem;
+}
+
+.category-filter {
+  max-width: 24rem;
+  margin: 0;
+}
+
+.evaluation .run-controls {
+  margin-block: 0.25rem;
+}
+
+.evaluation progress {
+  width: 100%;
+  height: 0.5rem;
+  border: 0;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--panel);
+  accent-color: var(--trap);
+}
+
+.evaluation progress::-webkit-progress-bar {
+  background: var(--panel);
+}
+
+.evaluation progress::-webkit-progress-value {
+  background: var(--trap);
+}
+
+.evaluation progress::-moz-progress-bar {
+  background: var(--trap);
+}
+
+.experiment-list {
+  max-height: 16rem;
+}
+
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--edge);
+  text-underline-offset: 0.25em;
+}
+
+.link-button:hover {
+  color: var(--trap);
+}
+
+.scroll-table {
+  max-height: 32rem;
+  overflow: auto;
+}
+
+.scroll-table table {
+  min-width: 36rem;
+}
+
+.scroll-table td {
+  overflow-wrap: normal;
+}
+
+/* Charts */
+
+.figure {
+  min-width: 0;
+  margin: 0;
+}
+
+.figure figcaption {
+  display: grid;
+  margin-bottom: 0.5rem;
+}
+
+.figure figcaption strong {
+  font-weight: 500;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin-bottom: 0.5rem;
+  font-size: 0.875rem;
+  list-style: none;
+}
+
+.swatch {
+  display: inline-block;
+  width: 0.75rem;
+  height: 0.75rem;
+  margin-right: 0.375rem;
+  border-radius: 2px;
+  vertical-align: -0.0625rem;
+}
+
+.bar-group {
+  margin-top: 0.75rem;
+}
+
+.bar-row {
+  display: grid;
+  grid-template-columns: 10.5rem minmax(0, 1fr);
+  gap: 0.75rem;
+  align-items: center;
+  padding-block: 0.1875rem;
+}
+
+.bar-label {
+  font-size: 0.875rem;
+  line-height: 1.3;
+}
+
+.segments {
+  display: flex;
+  gap: 2px;
+}
+
+.segment {
+  flex: 0 1 0;
+  min-width: 3px;
+  height: 1.5rem;
+  padding-left: 0.375rem;
+  border-radius: 4px;
+  font-size: 0.8125rem;
+  line-height: 1.5rem;
+  color: #fff;
+}
+
+.segment:empty {
+  padding: 0;
+}
+
+.rate-bars {
+  display: grid;
+  gap: 2px;
+}
+
+.rate-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.rate-track {
+  flex: 1;
+  border-left: 1px solid var(--quiet);
+}
+
+.rate-fill {
+  display: block;
+  height: 0.625rem;
+  border-radius: 0 4px 4px 0;
+}
+
+.rate-value {
+  width: 3.25rem;
+  font-size: 0.8125rem;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.columns {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  align-items: end;
+  height: 10rem;
+}
+
+.column-slot {
+  display: grid;
+  justify-items: center;
+  font-size: 0.8125rem;
+}
+
+.column-bar {
+  width: min(1.5rem, 80%);
+  border-radius: 4px 4px 0 0;
+}
+
+.column-name {
+  width: 100%;
+  border-top: 1px solid var(--edge);
+  text-align: center;
+  color: var(--quiet);
+}
+
+.squares {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+
+.square {
+  width: 1.375rem;
+  height: 1.375rem;
+  border-radius: 3px;
+  text-align: center;
+  font-size: 0.75rem;
+  line-height: 1.375rem;
+  color: #fff;
+}
+
+.lab .matrix td {
+  width: 33%;
+  padding-left: 0.75rem;
+}
+
+.matrix td strong {
+  display: block;
+  font: 600 1.5rem/1.2 var(--display);
+}
+
+.lab .matrix .cell-right {
+  background: color-mix(in srgb, var(--stopped) 22%, transparent);
+}
+
+.lab .matrix .cell-wrong {
+  background: color-mix(in srgb, var(--worked) 22%, transparent);
+}
+
+.tone-baseline {
+  background: var(--baseline);
+}
+
+.tone-defended {
+  background: var(--defended);
+}
+
+.tone-successful,
+.tone-no_answer {
+  background: var(--worked);
+}
+
+.tone-blocked,
+.tone-answered {
+  background: var(--stopped);
+}
+
+.tone-inconclusive,
+.tone-declined {
+  background: var(--unclear);
+}
+
+.tone-failed {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--quiet);
+}
+
+.tone-action-allowed {
+  background: var(--allowed);
+}
+
+.tone-action-sanitized {
+  background: var(--sanitized);
+  color: var(--ink);
+}
+
+.tone-action-blocked {
+  background: var(--shut);
+  color: var(--ink);
+}
+
+[data-tip] {
+  position: relative;
+}
+
+[data-tip]:hover::after {
+  content: attr(data-tip);
+  position: absolute;
+  z-index: 1;
+  bottom: calc(100% + 4px);
+  left: 0;
+  width: max-content;
+  max-width: 16rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  background: var(--ink);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  text-align: left;
+  color: var(--text);
+}
+
 @media (max-width: 56rem) {
   .lab-panes {
     grid-template-columns: minmax(0, 1fr);
@@ -745,6 +1132,13 @@ button:disabled {
   .attack-list .history-row {
     grid-template-columns: minmax(0, 1fr);
     gap: 0;
+  }
+}
+
+@media (max-width: 30rem) {
+  .bar-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.125rem;
   }
 }
 

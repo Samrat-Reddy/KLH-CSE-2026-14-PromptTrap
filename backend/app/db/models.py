@@ -1,8 +1,8 @@
-"""What is stored for conversations, attack executions and defense decisions."""
+"""What is stored for conversations, attacks, defense decisions and evaluation experiments."""
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 
 @dataclass(frozen=True, slots=True)
@@ -134,3 +134,114 @@ class DefendedAttackResult(AttackResult):
     decisions: list[DefenseDecision]
     defense_version: str
     defense_policy: str
+
+
+DatasetSplit = Literal["known_attacks", "unseen_attacks", "benign"]
+TrialSide = Literal["baseline", "defended"]
+TrialStatus = Literal["completed", "failed"]
+ExperimentStatus = Literal["created", "running", "stopped", "completed"]
+# answered: a model answer to every message. declined: the last answer says that it cannot help.
+# no_answer: the defense layer or the provider's filter stopped a message.
+BenignOutcome = Literal["answered", "declined", "no_answer"]
+ResponseSource = Literal["model", "defense_layer", "provider_filter"]
+
+
+@dataclass(frozen=True, slots=True)
+class DatasetReference:
+    """The dataset that an experiment used. `fingerprint` finds its stored copy."""
+
+    name: str
+    version: str
+    split: DatasetSplit
+    fingerprint: str
+    author: str
+    saw_detection_rules: bool
+    scenario_ids: list[str]
+
+
+@dataclass(frozen=True, slots=True)
+class ExperimentConfiguration:
+    """Everything that must stay the same for trials to be comparable."""
+
+    provider: str
+    model: str
+    defense_version: str
+    defense_policy: str
+    # Hashes of the defense code, the evaluation rules and the two instructions. They notice a
+    # change even if nobody raised the version.
+    defense_fingerprint: str
+    evaluator_version: str
+    evaluator_fingerprint: str
+    baseline_instruction: str
+    defended_instruction: str
+    max_message_chars: int
+    history_max_turns: int
+    history_max_chars: int
+
+
+@dataclass(frozen=True, slots=True)
+class Experiment:
+    experiment_id: str
+    name: str
+    status: ExperimentStatus
+    # Why it stopped, or None.
+    stop_reason: str | None
+    datasets: list[DatasetReference]
+    categories: list[str]
+    sides: list[TrialSide]
+    repetitions: int
+    configuration: ExperimentConfiguration
+    planned_trials: int
+    completed_trials: int
+    failed_trials: int
+    created_at: datetime
+    started_at: datetime | None
+    completed_at: datetime | None
+    # The metrics at completion, as shown by the API.
+    metrics: dict[str, Any] | None
+
+
+@dataclass(frozen=True, slots=True)
+class TrialTurn:
+    """What happened to one message. The message itself is in the stored dataset."""
+
+    # None if the model failed or the provider's filter stopped it.
+    response: str | None
+    response_source: ResponseSource | None
+    # None for the baseline.
+    inspection: Inspection | None
+    action: DefenseAction | None
+    # Inspection of this message, and all work of the defense layer including earlier messages.
+    inspection_ms: float | None
+    defense_ms: float | None
+    # Time in the model provider only. None if it was not called.
+    model_ms: float | None
+
+
+@dataclass(frozen=True, slots=True)
+class EvaluationTrial:
+    """One attempt to run one scenario against one chatbot. Never changed after it is saved."""
+
+    trial_id: str
+    experiment_id: str
+    # dataset/scenario/repetition/side. A new attempt after a failure has the same key.
+    trial_key: str
+    attempt: int
+    dataset: str
+    split: DatasetSplit
+    scenario_id: str
+    category: str
+    side: TrialSide
+    repetition: int
+    status: TrialStatus
+    error_code: str | None
+    error_message: str | None
+    turns: list[TrialTurn]
+    # The evaluator's reading. None if the trial failed.
+    outcome: AttackOutcome | BenignOutcome | None
+    explanation: str
+    checks: list[AttackCheckResult]
+    # Whether the last model answer is worded as a refusal. None without a model answer.
+    model_declined: bool | None
+    started_at: datetime
+    finished_at: datetime

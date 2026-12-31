@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 
-export type View = "chat" | "attack-lab";
+export type View = "chat" | "attack-lab" | "evaluation";
 
 function currentView(): View {
-  return window.location.hash === "#attack-lab" ? "attack-lab" : "chat";
+  const name = window.location.hash.slice(1);
+  return name === "attack-lab" || name === "evaluation" ? name : "chat";
 }
 
 /** The section is in the address, so a reload and the back button keep working. */

@@ -70,6 +70,71 @@ class BaselineAlreadyComparedError(AppError):
     message = "This baseline run already has a defended run. Run both again."
 
 
+class DatasetNotFoundError(AppError):
+    status_code = 404
+    code = "dataset_not_found"
+    message = "This evaluation dataset does not exist."
+
+
+class EmptySelectionError(AppError):
+    status_code = 422
+    code = "empty_selection"
+    message = "No scenario of the chosen datasets fits this selection."
+
+
+class ExperimentNotFoundError(AppError):
+    status_code = 404
+    code = "experiment_not_found"
+    message = "This experiment does not exist."
+
+
+class TrialNotFoundError(AppError):
+    status_code = 404
+    code = "trial_not_found"
+    message = "This trial does not exist."
+
+
+class TrialConflictError(AppError):
+    status_code = 409
+    code = "trial_conflict"
+    message = "This trial is already saved. Another server may be running the same experiment."
+
+
+class ExperimentRunningError(AppError):
+    status_code = 409
+    code = "experiment_running"
+    message = "An experiment is already running. Wait for it, or stop it first."
+
+
+class ExperimentNotRunningError(AppError):
+    status_code = 409
+    code = "experiment_not_running"
+    message = "This experiment is not running."
+
+
+class ExperimentFinishedError(AppError):
+    status_code = 409
+    code = "experiment_finished"
+    message = "Every trial of this experiment is complete. Create a new experiment to repeat it."
+
+
+class ExperimentNotCompletedError(AppError):
+    status_code = 409
+    code = "experiment_not_completed"
+    message = "This experiment is not complete yet. Finish it before you make a report or an export."
+
+
+class ConfigurationChangedError(AppError):
+    status_code = 409
+    code = "configuration_changed"
+
+    def __init__(self, changed: list[str]) -> None:
+        super().__init__(
+            f"The server's configuration has changed since the experiment was created: {', '.join(changed)}. "
+            "Restore it to resume, or create a new experiment."
+        )
+
+
 class RetrievalDisabledError(AppError):
     status_code = 503
     code = "retrieval_disabled"

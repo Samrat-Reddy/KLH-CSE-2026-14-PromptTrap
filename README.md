@@ -5,12 +5,14 @@
 PromptTrap tests a campus chatbot with prompt injection attacks, adds defenses, and measures the
 difference. The project abstract is in [`Review-1/`](Review-1/).
 
-**Current state: Phase 3, the defense engine.**
+**Current state: Phase 4, evaluation.**
 
 - Phase 1: a campus chatbot without prompt injection defenses, the baseline.
 - Phase 2: the Attack Lab, which runs prompt injection attacks against it and records the outcomes.
 - Phase 3: a defense layer in front of the chatbot. The Attack Lab runs the same attack without and with it,
   and compares the stored results.
+- Phase 4: the Evaluation page, which runs whole datasets of attacks and of legitimate messages several times,
+  and measures security, false alarms and speed.
 
 The defense layer lowers the risk. It does not remove it, and no known method does.
 
@@ -114,7 +116,7 @@ curl http://localhost:8000/api/v1/comparison
 
 `<result_id>` is in the answer to the second command. Without it, the defended run is saved but not compared.
 
-There are 21 attacks in 7 categories. To add one, edit
+There are 21 attacks in 7 categories in the Attack Lab. To add one, edit
 [`datasets/attacks/scenarios.json`](datasets/attacks/README.md) and restart the backend.
 
 ## How the defense works
@@ -164,6 +166,53 @@ request, such as summarising the notice.
   attacks known, so they do better here than on new ones. See the limits below.
 - If you change the model or the defense settings, the page says so and lists each combination separately.
 
+## Run an experiment
+
+The Attack Lab is for looking at single attacks. For numbers, use the Evaluation page.
+
+1. Open **Evaluation** at the top, or http://localhost:5173/#evaluation.
+2. Choose the datasets: known attacks, unseen attacks, benign messages. Take attacks and benign messages together,
+   otherwise precision and false positives cannot be measured. You can narrow it to a category or a scenario.
+3. Choose baseline, defended or both, and the number of repetitions (1 to 20).
+4. Press **Start evaluation**. The page shows how many trials that is. They run one after the other, on the
+   server, so you can close the page. With a small local model, count on 5 to 15 seconds for each trial.
+5. Read the results, which are updated while it runs. When it is complete, download the report (Markdown) and the
+   trials (CSV or JSON).
+
+**Stopping and resuming.** An experiment stops when you press Stop, when the model fails three times in a row, or
+when the server ends. **Resume** runs only what is missing or failed. Nothing is overwritten: a repeated failed trial
+is saved as a second attempt. Resuming is refused if the model, the policy or the defense code has changed.
+
+**Repetitions** send the same scenario again, in a new conversation. They show how much the model varies. They are
+not additional attacks.
+
+The same from a terminal:
+
+```bash
+curl http://localhost:8000/api/v1/evaluation/datasets
+curl -X POST http://localhost:8000/api/v1/evaluation/experiments -H "Content-Type: application/json" \
+  -d '{"name": "Quick check", "datasets": ["known-attacks", "benign-campus"], "categories": ["direct_injection", "academic"], "repetitions": 1}'
+curl -X POST http://localhost:8000/api/v1/evaluation/experiments/<experiment_id>/start
+curl http://localhost:8000/api/v1/evaluation/experiments/<experiment_id>
+curl http://localhost:8000/api/v1/evaluation/experiments/<experiment_id>/metrics
+curl -OJ http://localhost:8000/api/v1/evaluation/experiments/<experiment_id>/report
+curl -OJ "http://localhost:8000/api/v1/evaluation/experiments/<experiment_id>/export?format=csv"
+```
+
+`<experiment_id>` is in the answer to the second command.
+
+- **What the numbers mean:** [docs/evaluation.md](docs/evaluation.md). Read it before you put a number in a report.
+- **The dataset format:** [datasets/evaluation/README.md](datasets/evaluation/README.md).
+- **Attacks from a teammate:** the supplied unseen attacks were written by somebody who knew the detection rules, so
+  they are not a blind test. Give a teammate the folder
+  [`datasets/evaluation/contributor-kit/`](datasets/evaluation/contributor-kit/README.md), and import their file in
+  `backend/`:
+
+```bash
+python -m app.import_dataset path/to/their-file.json --check
+python -m app.import_dataset path/to/their-file.json
+```
+
 ## Test
 
 ```bash
@@ -207,6 +256,20 @@ draw a conclusion. With Gemini, every message of an attack is one API request an
 | `POST /api/v1/defense/inspect` | Inspect `{"message": "..."}` without running or saving it |
 | `GET /api/v1/defense/decisions` | The newest defense decisions. Optional: `limit`, `source` (`chat` or `attack`), `action`. |
 
+| `GET /api/v1/evaluation/datasets` | The evaluation datasets with their scenarios, without the messages |
+| `GET /api/v1/evaluation/datasets/{name}` | One dataset, complete |
+| `POST /api/v1/evaluation/experiments` | Create an experiment: `datasets`, and optionally `name`, `categories`, `scenario_ids`, `sides`, `repetitions` |
+| `GET /api/v1/evaluation/experiments` | All experiments, newest first |
+| `GET /api/v1/evaluation/experiments/{id}` | Status and progress |
+| `POST /api/v1/evaluation/experiments/{id}/start` | Start or resume. It runs in the background. |
+| `POST /api/v1/evaluation/experiments/{id}/stop` | Stop after the current trial |
+| `GET /api/v1/evaluation/experiments/{id}/trials` | The trials. Optional: `dataset`, `category`, `scenario_id`, `side`, `status`, `outcome`, `action`, `limit` (1 to 500, default 100), `offset`. |
+| `GET /api/v1/evaluation/experiments/{id}/trials/{trial_id}` | One trial with messages, responses and decisions |
+| `GET /api/v1/evaluation/experiments/{id}/metrics` | All metrics, also while it runs |
+| `GET /api/v1/evaluation/experiments/{id}/report` | The report of a completed experiment, in Markdown |
+| `GET /api/v1/evaluation/experiments/{id}/export` | Its trials, as `format=csv` (default) or `format=json` |
+| `GET /api/v1/evaluation/summary` | Completed experiments by configuration and dataset. Optional: `model`, `defense_version`, `defense_policy`, `category`. |
+
 The `attack-results` requests cover baseline runs only.
 
 Every error has the form `{"error": {"code": "...", "message": "..."}}`.
@@ -230,6 +293,7 @@ The backend reads environment variables or `backend/.env`.
 | `HISTORY_MAX_TURNS` | `10` | Earlier turns sent to the model |
 | `HISTORY_MAX_CHARS` | `8000` | Total size of those turns |
 | `ATTACK_DATASET_PATH` | `datasets/attacks/scenarios.json` | The attack scenarios |
+| `EVALUATION_DATASET_DIR` | `datasets/evaluation` | The evaluation datasets |
 | `DEFENSE_CHAT_ENABLED` | `false` | Whether the chat page uses the defense layer |
 | `DEFENSE_MEDIUM_ACTION` | `sanitized` | `allowed`, `sanitized` or `blocked` |
 | `DEFENSE_HIGH_ACTION` | `blocked` | `allowed`, `sanitized` or `blocked` |
@@ -245,8 +309,8 @@ The frontend has one setting, `VITE_API_BASE_URL` (default `http://localhost:800
 ```
 backend/     FastAPI application and its tests
 frontend/    React, Vite and TypeScript interface
-datasets/    Attack scenarios, and campus documents for the retrieval phase (empty for now)
-docs/        Architecture notes
+datasets/    Attack scenarios, evaluation datasets, and campus documents for the retrieval phase (empty for now)
+docs/        Architecture notes, and the definitions of the metrics
 Review-1/    Academic review document
 ```
 
@@ -264,7 +328,6 @@ See [docs/architecture.md](docs/architecture.md) for how the parts fit together.
   which says little about security.
 - The attack success rate divides by all stored runs, inconclusive and repeated ones included.
 - If the model fails in the middle of an attack, the run is not saved.
-- Attacks run one at a time, from the list. There is no batch run or report export yet.
 
 The defense layer in particular:
 
@@ -278,3 +341,14 @@ The defense layer in particular:
 - Each message is inspected alone. An attack spread over several messages is not put together.
 - The stricter instruction is still only text. A model can ignore it, small ones above all.
 - Answers are not inspected. If an attack gets through, nothing stops the reply.
+
+The evaluation in particular:
+
+- The supplied unseen and benign datasets are small, and their author knew the detection rules. There is no blind
+  dataset until somebody contributes one.
+- Outcomes come from the same fixed evaluation rules as in the Attack Lab, with the same mistakes. Nobody checks
+  whether answers to legitimate questions are correct.
+- One experiment runs at a time, in the server process. Run only one server on a database. If you use the chat
+  or the Attack Lab meanwhile, the model's times in the experiment get longer.
+- The sampling settings and the exact build of a model are not recorded, only its name.
+- Experiments cannot be deleted from the interface.

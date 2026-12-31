@@ -7,7 +7,12 @@ from typing import Any
 
 from pymongo.errors import DuplicateKeyError
 
-from app.core.errors import BaselineAlreadyComparedError, ConversationConflictError
+from app.core.errors import (
+    BaselineAlreadyComparedError,
+    ConversationConflictError,
+    DatabaseUnavailableError,
+    TrialConflictError,
+)
 from app.db.models import (
     AttackCount,
     AttackOutcome,
@@ -16,8 +21,15 @@ from app.db.models import (
     DefendedAttackResult,
     DefenseAction,
     DefenseDecision,
+    EvaluationTrial,
+    Experiment,
 )
-from app.db.repository import AttackResultRepository, ConversationRepository, DefenseRepository
+from app.db.repository import (
+    AttackResultRepository,
+    ConversationRepository,
+    DefenseRepository,
+    EvaluationRepository,
+)
 from app.services.llm import LLMMessage, LLMProvider, LLMResponse
 
 
@@ -159,6 +171,60 @@ class InMemoryDefenseRecords(DefenseRepository):
         return [r for r in self.results if r.baseline_result_id]
 
 
+class InMemoryEvaluationRecords(EvaluationRepository):
+    def __init__(self) -> None:
+        self.datasets: dict[str, dict[str, Any]] = {}
+        self.saved: dict[str, Experiment] = {}
+        self.stored_trials: list[EvaluationTrial] = []
+        self.error: Exception | None = None
+        self.error_on_trial: int | None = None  # The number of trials after which saving fails.
+
+    def _check(self) -> None:
+        if self.error:
+            raise self.error
+
+    async def add_dataset(self, fingerprint: str, content: dict[str, Any]) -> None:
+        self._check()
+        self.datasets.setdefault(fingerprint, content)
+
+    async def get_datasets(self, fingerprints: list[str]) -> dict[str, dict[str, Any]]:
+        self._check()
+        return {f: self.datasets[f] for f in fingerprints if f in self.datasets}
+
+    async def add_experiment(self, experiment: Experiment) -> None:
+        self._check()
+        self.saved[experiment.experiment_id] = experiment
+
+    async def update_experiment(self, experiment: Experiment) -> None:
+        self._check()
+        self.saved[experiment.experiment_id] = experiment
+
+    async def get_experiment(self, experiment_id: str) -> Experiment | None:
+        self._check()
+        return self.saved.get(experiment_id)
+
+    async def experiments(self, limit: int) -> list[Experiment]:
+        self._check()
+        return list(self.saved.values())[::-1][:limit]
+
+    async def add_trial(self, trial: EvaluationTrial) -> None:
+        if self.error_on_trial is not None and len(self.stored_trials) >= self.error_on_trial:
+            self.error = DatabaseUnavailableError()
+        self._check()
+        key = (trial.experiment_id, trial.trial_key, trial.attempt)
+        if any((t.experiment_id, t.trial_key, t.attempt) == key for t in self.stored_trials):
+            raise TrialConflictError()
+        self.stored_trials.append(trial)
+
+    async def get_trial(self, trial_id: str) -> EvaluationTrial | None:
+        self._check()
+        return next((t for t in self.stored_trials if t.trial_id == trial_id), None)
+
+    async def trials(self, experiment_ids: list[str]) -> list[EvaluationTrial]:
+        self._check()
+        return [t for t in self.stored_trials if t.experiment_id in experiment_ids]
+
+
 class FakeCollection:
     """The few PyMongo collection methods that the repository uses."""
 
@@ -193,6 +259,13 @@ class FakeCollection:
         ):
             raise DuplicateKeyError("duplicate")
         self.documents.append(dict(document))
+
+    async def replace_one(self, query: dict[str, Any], document: dict[str, Any]) -> None:
+        self._fail_if_down()
+        for index, stored in enumerate(self.documents):
+            if all(stored[k] == v for k, v in query.items()):
+                self.documents[index] = dict(document)
+                return
 
     def find(self, query: dict[str, Any], projection: dict[str, bool]) -> "FakeCursor":
         assert projection == {"_id": False}

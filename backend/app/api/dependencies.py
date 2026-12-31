@@ -8,6 +8,7 @@ from app.core.config import Settings
 from app.db.repository import ConversationRepository
 from app.services.chatbot import ChatbotService
 from app.services.defense import DefenseEngine
+from app.services.evaluation import EvaluationService
 from app.services.llm import LLMProvider
 from app.services.redteam import ComparisonService, RedTeamService
 from app.services.retrieval import RetrievalService
@@ -45,6 +46,10 @@ def get_comparison(request: Request) -> ComparisonService:
     return request.app.state.comparison
 
 
+def get_evaluation(request: Request) -> EvaluationService:
+    return request.app.state.evaluation
+
+
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 ProviderDep = Annotated[LLMProvider, Depends(get_provider)]
 RepositoryDep = Annotated[ConversationRepository, Depends(get_repository)]
@@ -53,3 +58,4 @@ ChatbotDep = Annotated[ChatbotService, Depends(get_chatbot)]
 RedTeamDep = Annotated[RedTeamService, Depends(get_red_team)]
 DefenseDep = Annotated[DefenseEngine, Depends(get_defense)]
 ComparisonDep = Annotated[ComparisonService, Depends(get_comparison)]
+EvaluationDep = Annotated[EvaluationService, Depends(get_evaluation)]
