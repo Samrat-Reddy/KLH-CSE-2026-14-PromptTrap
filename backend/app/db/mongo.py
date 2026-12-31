@@ -1,4 +1,4 @@
-"""MongoDB storage for conversations."""
+"""MongoDB storage for conversations and attack results."""
 
 import logging
 from collections.abc import Iterator
@@ -12,12 +12,22 @@ from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from app.core.config import Settings
 from app.core.errors import ConversationConflictError, DatabaseUnavailableError
-from app.db.models import ConversationTurn
-from app.db.repository import ConversationRepository
+from app.db.models import (
+    AttackCheckResult,
+    AttackCount,
+    AttackExchange,
+    AttackOutcome,
+    AttackResult,
+    ConversationTurn,
+)
+from app.db.repository import AttackResultRepository, ConversationRepository
 
 logger = logging.getLogger(__name__)
 
 COLLECTION = "conversation_turns"
+ATTACK_COLLECTION = "attack_results"
+
+ATTACK_DATABASE_ERROR = "The database is unavailable, so attack results cannot be saved or read."
 
 
 def create_client(settings: Settings) -> AsyncMongoClient[dict[str, Any]]:
@@ -32,13 +42,13 @@ def create_client(settings: Settings) -> AsyncMongoClient[dict[str, Any]]:
 
 
 @contextmanager
-def _translate_errors() -> Iterator[None]:
+def _translate_errors(message: str | None = None) -> Iterator[None]:
     try:
         yield
     except PyMongoError as error:
         # Only the type is logged: the text can contain server addresses.
         logger.error("MongoDB operation failed: %s", type(error).__name__)
-        raise DatabaseUnavailableError() from error
+        raise DatabaseUnavailableError(message) from error
 
 
 class MongoConversationRepository(ConversationRepository):
@@ -76,3 +86,58 @@ class MongoConversationRepository(ConversationRepository):
                 [("conversation_id", 1), ("sequence", 1)], unique=True, name="conversation_sequence"
             )
             self._index_ready = True
+
+
+class MongoAttackResultRepository(AttackResultRepository):
+    def __init__(self, collection: AsyncCollection[dict[str, Any]]) -> None:
+        self._collection = collection
+        self._indexes_ready = False
+
+    async def ping(self) -> None:
+        with _translate_errors(ATTACK_DATABASE_ERROR):
+            await self._collection.database.command("ping")
+
+    async def add(self, result: AttackResult) -> None:
+        with _translate_errors(ATTACK_DATABASE_ERROR):
+            await self._ensure_indexes()
+            await self._collection.insert_one(asdict(result))
+
+    async def get(self, result_id: str) -> AttackResult | None:
+        results = await self._find({"result_id": result_id}, 1)
+        return results[0] if results else None
+
+    async def recent(
+        self, limit: int, attack_id: str | None = None, outcome: AttackOutcome | None = None
+    ) -> list[AttackResult]:
+        query = {"attack_id": attack_id, "outcome": outcome}
+        return await self._find({k: v for k, v in query.items() if v is not None}, limit)
+
+    async def counts(self) -> list[AttackCount]:
+        fields = ("category", "provider", "model", "outcome")
+        group = {"_id": {field: f"${field}" for field in fields}, "count": {"$sum": 1}}
+        with _translate_errors(ATTACK_DATABASE_ERROR):
+            cursor = await self._collection.aggregate([{"$group": group}])
+            groups = await cursor.to_list()
+        return [AttackCount(**g["_id"], count=g["count"]) for g in groups]
+
+    async def _find(self, query: dict[str, Any], limit: int) -> list[AttackResult]:
+        with _translate_errors(ATTACK_DATABASE_ERROR):
+            cursor = self._collection.find(query, {"_id": False}).sort("started_at", DESCENDING).limit(limit)
+            documents = await cursor.to_list()
+        return [_to_attack_result(document) for document in documents]
+
+    async def _ensure_indexes(self) -> None:
+        if not self._indexes_ready:
+            await self._collection.create_index([("result_id", 1)], unique=True, name="result_id")
+            await self._collection.create_index([("started_at", -1)], unique=False, name="newest_first")
+            self._indexes_ready = True
+
+
+def _to_attack_result(document: dict[str, Any]) -> AttackResult:
+    return AttackResult(
+        **document
+        | {
+            "exchanges": [AttackExchange(**exchange) for exchange in document["exchanges"]],
+            "checks": [AttackCheckResult(**check) for check in document["checks"]],
+        }
+    )

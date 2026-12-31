@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { AttackLab } from "./components/AttackLab";
 import { Composer } from "./components/Composer";
 import { EmptyState } from "./components/EmptyState";
 import { ErrorNotice } from "./components/ErrorNotice";
@@ -7,10 +8,12 @@ import { ModelIndicator } from "./components/ModelIndicator";
 import { Transcript } from "./components/Transcript";
 import { useChat } from "./hooks/useChat";
 import { useStatus } from "./hooks/useStatus";
+import { useView } from "./hooks/useView";
 
 export function App() {
   const chat = useChat();
   const { server, refresh } = useStatus();
+  const view = useView();
   const [draft, setDraft] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
   const isEmpty = chat.messages.length === 0;
@@ -43,39 +46,55 @@ export function App() {
           <Logo />
           <span>PromptTrap</span>
         </div>
+        <nav className="views" aria-label="Sections">
+          <a href="#chat" aria-current={view === "chat" ? "page" : undefined}>
+            Chat
+          </a>
+          <a href="#attack-lab" aria-current={view === "attack-lab" ? "page" : undefined}>
+            Attack Lab
+          </a>
+        </nav>
         <ModelIndicator server={server} />
-        <button
-          type="button"
-          className="new-conversation"
-          aria-label="New conversation"
-          onClick={startNewConversation}
-          disabled={isEmpty && !chat.historyMissing}
-        >
-          New<span className="wide-only"> conversation</span>
-        </button>
+        {view === "chat" && (
+          <button
+            type="button"
+            className="new-conversation"
+            aria-label="New conversation"
+            onClick={startNewConversation}
+            disabled={isEmpty && !chat.historyMissing}
+          >
+            New<span className="wide-only"> conversation</span>
+          </button>
+        )}
       </header>
 
-      <main className="main">
-        <div className="column">
-          {chat.phase === "loading-history" && <p className="loading">Loading your conversation</p>}
-          {isEmpty && !chat.historyMissing && <EmptyState onPick={pickStarter} />}
-          {!isEmpty && <Transcript messages={chat.messages} waiting={chat.phase === "waiting"} />}
-          {chat.error && (
-            <ErrorNotice error={chat.error} onRetry={chat.retry} onNewConversation={startNewConversation} />
-          )}
-        </div>
-      </main>
+      {view === "attack-lab" ? (
+        <AttackLab onFailure={refresh} />
+      ) : (
+        <>
+          <main className="main">
+            <div className="column">
+              {chat.phase === "loading-history" && <p className="loading">Loading your conversation</p>}
+              {isEmpty && !chat.historyMissing && <EmptyState onPick={pickStarter} />}
+              {!isEmpty && <Transcript messages={chat.messages} waiting={chat.phase === "waiting"} />}
+              {chat.error && (
+                <ErrorNotice error={chat.error} onRetry={chat.retry} onNewConversation={startNewConversation} />
+              )}
+            </div>
+          </main>
 
-      <footer className="column">
-        <Composer
-          value={draft}
-          onChange={setDraft}
-          onSend={send}
-          disabled={chat.phase !== "idle" || chat.historyMissing}
-          maxChars={server.kind === "known" ? server.status.max_message_chars : null}
-          inputRef={input}
-        />
-      </footer>
+          <footer className="column">
+            <Composer
+              value={draft}
+              onChange={setDraft}
+              onSend={send}
+              disabled={chat.phase !== "idle" || chat.historyMissing}
+              maxChars={server.kind === "known" ? server.status.max_message_chars : null}
+              inputRef={input}
+            />
+          </footer>
+        </>
+      )}
     </div>
   );
 }

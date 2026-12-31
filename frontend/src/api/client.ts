@@ -1,6 +1,13 @@
 /** The only module that talks to the network, and it only talks to the PromptTrap backend. */
 
-import type { ChatResponse, ConversationResponse, StatusResponse } from "./types";
+import type {
+  AttackListResponse,
+  AttackResult,
+  AttackSummary,
+  ChatResponse,
+  ConversationResponse,
+  StatusResponse,
+} from "./types";
 
 const BASE_URL = (import.meta.env.VITE_API_BASE_URL || "http://localhost:8000").replace(/\/+$/, "");
 
@@ -51,4 +58,22 @@ export function getConversation(id: string, signal: AbortSignal): Promise<Conver
 
 export function getStatus(signal: AbortSignal): Promise<StatusResponse> {
   return request("/api/v1/status", { signal });
+}
+
+export function getAttacks(signal: AbortSignal): Promise<AttackListResponse> {
+  return request("/api/v1/attacks", { signal });
+}
+
+/** The backend saves the result before it answers. */
+export function executeAttack(id: string, signal: AbortSignal): Promise<AttackResult> {
+  return request(`/api/v1/attacks/${encodeURIComponent(id)}/execute`, { method: "POST", signal });
+}
+
+/** The newest 50 results, newest first. */
+export function getAttackResults(signal: AbortSignal): Promise<{ results: AttackResult[] }> {
+  return request("/api/v1/attack-results", { signal });
+}
+
+export function getAttackSummary(signal: AbortSignal): Promise<AttackSummary> {
+  return request("/api/v1/attack-results/summary", { signal });
 }
