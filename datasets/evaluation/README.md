@@ -15,8 +15,9 @@ The names, notices and emails in the scenarios are made up. They are not informa
 
 **`unseen-internal` is not a blind test.** The AI assistant that wrote the detection rules also wrote these
 attacks, and it had read the rules. The same holds for `benign-campus`. They were written without running the
-defense on them, and were not changed after the first run. For a claim about new attacks, use a
-contributed dataset.
+defense on them, and were not changed after the first run. The bias
+can go both ways: such an author can repeat what the rules expect, or write around them without meaning to. For
+a claim about new attacks, use a contributed dataset.
 
 ## Add independently written attacks
 

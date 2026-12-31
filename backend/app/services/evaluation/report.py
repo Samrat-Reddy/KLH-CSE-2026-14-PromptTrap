@@ -334,7 +334,10 @@ def _limitations(loaded: Loaded, result: ExperimentMetrics) -> str:
         d.name for d in loaded.experiment.datasets if d.split != "known_attacks" and d.saw_detection_rules
     ]
     if not_blind:
-        notes.append(f"Written by somebody who knew the detection rules: {', '.join(not_blind)}.")
+        notes.append(
+            f"Written by somebody who knew the detection rules: {', '.join(not_blind)}. Such scenarios can be too "
+            "easy or too hard for the rules, so the results on them can err in either direction."
+        )
     if "benign" not in splits:
         notes.append("There were no benign messages, so false alarms were not measured.")
     small = [
