@@ -1,0 +1,28 @@
+# Local databases for development. The ports are open to this computer only, because
+# neither database has a password here. Do not deploy this file.
+services:
+  mongodb:
+    image: mongo:8.0
+    ports:
+      - "127.0.0.1:27017:27017"
+    volumes:
+      - mongodb_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Prepared for the retrieval phase. The app does not use it yet, so it starts only
+  # with: docker compose --profile retrieval up -d
+  chromadb:
+    image: chromadb/chroma:1.5.9
+    profiles: ["retrieval"]
+    ports:
+      - "127.0.0.1:8001:8000"
+    volumes:
+      - chromadb_data:/data
+
+volumes:
+  mongodb_data:
+  chromadb_data:
