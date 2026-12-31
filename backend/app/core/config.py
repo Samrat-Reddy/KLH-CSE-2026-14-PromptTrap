@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     mongodb_database: str = "prompttrap"
     mongodb_timeout_ms: int = Field(default=3000, ge=100, le=60_000)
 
+    # Attack scenarios for the red-team module
+    attack_dataset_path: Path = BACKEND_DIR.parent / "datasets" / "attacks" / "scenarios.json"
+
     # ChromaDB. Used by a later phase; see app/services/retrieval.
     retrieval_enabled: bool = False
     chroma_host: str = "127.0.0.1"

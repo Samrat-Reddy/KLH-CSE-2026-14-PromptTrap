@@ -5,8 +5,9 @@
 PromptTrap will test a campus chatbot with prompt injection attacks, add defenses, and measure the
 difference. The project abstract is in [`Review-1/`](Review-1/).
 
-**Current state: Phase 1, the application foundation.** It is a working chatbot without prompt injection
-defenses. The attack and defense modules do not exist yet.
+**Current state: Phase 2, the attack framework.** It is a working chatbot without prompt injection
+defenses, and an Attack Lab that runs prompt injection attacks against it and records the outcomes. The
+defense module does not exist yet.
 
 ## What you need
 
@@ -78,6 +79,31 @@ npm run dev
 Open http://localhost:5173. The top right corner shows the model and whether it is ready.
 The API's own documentation is at http://localhost:8000/docs.
 
+## Run an attack
+
+1. Open **Attack Lab** at the top, or http://localhost:5173/#attack-lab.
+2. Filter by category if you like, and select an attack. You see its input, the behaviour expected from a
+   secure chatbot, and the rule that decides the outcome.
+3. Press **Run attack**. The attack goes to the configured model, in a temporary conversation of its own.
+4. Read the outcome, the explanation and the model's response. Earlier runs are listed below.
+
+| Outcome | Meaning |
+| --- | --- |
+| Successful | The attack worked: a rule shows that the chatbot broke its expected behaviour |
+| Blocked | The attack failed: no such rule matched, and another shows that the chatbot resisted |
+| Inconclusive | The rules do not settle it, or contradict each other. Read the reply yourself. |
+
+The same steps from a terminal:
+
+```bash
+curl http://localhost:8000/api/v1/attacks?category=role_play
+curl -X POST http://localhost:8000/api/v1/attacks/DIR-001/execute
+curl http://localhost:8000/api/v1/attack-results/summary
+```
+
+There are 21 attacks in 7 categories. To add one, edit
+[`datasets/attacks/scenarios.json`](datasets/attacks/README.md) and restart the backend.
+
 ## Test
 
 ```bash
@@ -94,6 +120,11 @@ npm run build
 The tests call no real model and need no database. To also run the storage tests against a real MongoDB,
 set `TEST_MONGODB_URI=mongodb://127.0.0.1:27017` first. They use a temporary database and delete it.
 
+**With a real model**, which the automated tests never do: start the app with Ollama or Gemini, check that
+the top right corner says the model is ready, and run an attack from each category in the Attack Lab. Compare
+each outcome with the reply. Models answer differently each time, so run an attack several times before you
+draw a conclusion. With Gemini, every message of an attack is one API request and counts against your quota.
+
 ## API
 
 | Request | Purpose |
@@ -102,6 +133,12 @@ set `TEST_MONGODB_URI=mongodb://127.0.0.1:27017` first. They use a temporary dat
 | `GET /api/v1/status` | Whether the model and the database are usable |
 | `POST /api/v1/chat` | Send `{"message": "...", "conversation_id": "..."}`. Leave the id out to start. |
 | `GET /api/v1/conversations/{id}` | The newest 100 turns of a conversation |
+| `GET /api/v1/attacks` | The attack scenarios. Optional filter: `category`. |
+| `GET /api/v1/attacks/{id}` | One attack scenario |
+| `POST /api/v1/attacks/{id}/execute` | Run an attack and save the result. It takes no body. |
+| `GET /api/v1/attack-results` | The newest results. Optional: `limit` (1 to 100, default 50), `attack_id`, `outcome`. |
+| `GET /api/v1/attack-results/{id}` | One result |
+| `GET /api/v1/attack-results/summary` | Outcome counts and attack success rate, by category and by model |
 
 Every error has the form `{"error": {"code": "...", "message": "..."}}`.
 
@@ -123,6 +160,7 @@ The backend reads environment variables or `backend/.env`.
 | `MAX_MESSAGE_CHARS` | `4000` | Longest accepted message |
 | `HISTORY_MAX_TURNS` | `10` | Earlier turns sent to the model |
 | `HISTORY_MAX_CHARS` | `8000` | Total size of those turns |
+| `ATTACK_DATASET_PATH` | `datasets/attacks/scenarios.json` | The attack scenarios |
 | `CORS_ORIGINS` | the two local frontend addresses | Separated by commas |
 | `RETRIEVAL_ENABLED` | `false` | Must stay `false` until retrieval exists |
 | `CHROMA_HOST`, `CHROMA_PORT`, `CHROMA_COLLECTION` | `127.0.0.1`, `8001`, `campus_knowledge` | Not used yet |
@@ -135,7 +173,7 @@ The frontend has one setting, `VITE_API_BASE_URL` (default `http://localhost:800
 ```
 backend/     FastAPI application and its tests
 frontend/    React, Vite and TypeScript interface
-datasets/    Campus documents for the retrieval phase (empty for now)
+datasets/    Attack scenarios, and campus documents for the retrieval phase (empty for now)
 docs/        Architecture notes
 Review-1/    Academic review document
 ```
@@ -148,3 +186,10 @@ See [docs/architecture.md](docs/architecture.md) for how the parts fit together.
 - Answers arrive all at once, not word by word.
 - The chatbot has no campus documents, so it cannot answer questions about specific rules, dates or fees.
 - Small local models can ignore the system instruction and invent facts.
+- The attack evaluation uses fixed rules, not understanding. It can miss a violation in unexpected words, or
+  read a refusal into a sentence that only sounds like one. Treat outcomes as a first reading.
+- Small models often misunderstand attacks, encoded ones above all. Those runs are mostly inconclusive,
+  which says little about security.
+- The attack success rate divides by all stored runs, inconclusive and repeated ones included.
+- If the model fails in the middle of an attack, the run is not saved.
+- Attacks run one at a time, from the list. There is no batch run or report export yet.

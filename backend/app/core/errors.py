@@ -43,6 +43,18 @@ class DatabaseUnavailableError(AppError):
     message = "The conversation database is unavailable, so the message was not saved."
 
 
+class AttackNotFoundError(AppError):
+    status_code = 404
+    code = "attack_not_found"
+    message = "This attack does not exist."
+
+
+class AttackResultNotFoundError(AppError):
+    status_code = 404
+    code = "attack_result_not_found"
+    message = "This attack result does not exist."
+
+
 class RetrievalDisabledError(AppError):
     status_code = 503
     code = "retrieval_disabled"

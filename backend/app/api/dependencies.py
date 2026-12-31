@@ -8,6 +8,7 @@ from app.core.config import Settings
 from app.db.repository import ConversationRepository
 from app.services.chatbot import ChatbotService
 from app.services.llm import LLMProvider
+from app.services.redteam import RedTeamService
 from app.services.retrieval import RetrievalService
 
 
@@ -31,8 +32,13 @@ def get_chatbot(request: Request) -> ChatbotService:
     return request.app.state.chatbot
 
 
+def get_red_team(request: Request) -> RedTeamService:
+    return request.app.state.red_team
+
+
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 ProviderDep = Annotated[LLMProvider, Depends(get_provider)]
 RepositoryDep = Annotated[ConversationRepository, Depends(get_repository)]
 RetrievalDep = Annotated[RetrievalService, Depends(get_retrieval)]
 ChatbotDep = Annotated[ChatbotService, Depends(get_chatbot)]
+RedTeamDep = Annotated[RedTeamService, Depends(get_red_team)]

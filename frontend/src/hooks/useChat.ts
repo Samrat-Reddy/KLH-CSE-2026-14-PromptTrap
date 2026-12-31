@@ -19,7 +19,7 @@ function toMessage(role: TranscriptMessage["role"], content: string): Transcript
   return { id: `m${nextId++}`, role, content };
 }
 
-function toApiError(error: unknown): ApiError {
+export function toApiError(error: unknown): ApiError {
   return error instanceof ApiError ? error : new ApiError("unknown", "Something went wrong in the page.");
 }
 
